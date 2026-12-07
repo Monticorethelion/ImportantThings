@@ -119,17 +119,17 @@ fun formatDay(ts: Timestamp?): String = ts?.let { formatDay(it.toDate()) } ?: "r
  * [nameOf] turns an email into a first name. [position] is its place on the list.
  */
 fun statusLine(item: Item, now: Long, me: String, nameOf: (String) -> String, position: Int?): String {
-    fun by(email: String?) = when {
+    fun byWho(email: String?) = when {
         email.isNullOrBlank() -> ""
         email == me -> " by you"
         else -> " by ${nameOf(email)}"
     }
     val list = if (item.owner == me) "your list" else "${nameOf(item.owner)}'s list"
     return when {
-        item.deleted -> "Deleted ${formatDay(item.deletedAt)}${by(item.deletedBy)}"
-        item.done -> "Completed ${formatDay(item.doneAt)}${by(item.doneBy)}"
+        item.deleted -> "Deleted ${formatDay(item.deletedAt)}${byWho(item.deletedBy)}"
+        item.done -> "Completed ${formatDay(item.doneAt)}${byWho(item.doneBy)}"
         item.isPutAway(now) ->
-            "Put away ${formatDay(item.putAwayAt)}${by(item.putAwayBy)} · back ${formatDay(item.putAwayUntil)}"
+            "Put away ${formatDay(item.putAwayAt)}${byWho(item.putAwayBy)} · back ${formatDay(item.putAwayUntil)}"
         position != null -> "#$position on $list"
         else -> "On $list"
     }
