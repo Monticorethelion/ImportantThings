@@ -1,6 +1,7 @@
 package io.github.monticorethelion.importantthings
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -51,15 +52,29 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
 class MainActivity : ComponentActivity() {
+    /** Tab requested by a notification tap; read once by the main screen. */
+    var requestedTab by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        Reminders.createChannel(this)
+        Notify.createChannels(this)
+        requestedTab = intent?.getStringExtra(EXTRA_TAB)
         setContent {
             AppTheme {
                 Surface(Modifier.fillMaxSize()) { App() }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(EXTRA_TAB)?.let { requestedTab = it }
+    }
+
+    companion object {
+        const val EXTRA_TAB = "tab"
+        const val TAB_REMINDERS = "reminders"
     }
 }
 
@@ -187,5 +202,6 @@ private suspend fun signInWithGoogle(context: Context): String? = try {
 
 private suspend fun signOut(context: Context) {
     Firebase.auth.signOut()
+    runCatching { QuickViewWidget.clear(context) }
     runCatching { CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest()) }
 }

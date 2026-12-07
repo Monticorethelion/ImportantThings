@@ -11,42 +11,56 @@ import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 
 data class Item(
     val id: String,
+    val owner: String,
     val text: String,
     val order: Double,
-    val done: Boolean,
-    val doneAt: Timestamp?,
     val createdAt: Timestamp?,
     val createdBy: String,
+    val done: Boolean,
+    val doneAt: Timestamp?,
+    val doneBy: String?,
     val putAwayUntil: Timestamp?,
+    val putAwayAt: Timestamp?,
+    val putAwayBy: String?,
+    val deleted: Boolean,
+    val deletedAt: Timestamp?,
+    val deletedBy: String?,
+    /** People who included this item in their reminders. */
+    val watchers: List<String>,
 ) {
-    fun isPutAway(now: Long): Boolean = !done && (putAwayUntil?.toDate()?.time ?: 0L) > now
+    fun isPutAway(now: Long): Boolean =
+        !deleted && !done && (putAwayUntil?.toDate()?.time ?: 0L) > now
 
-    fun toMap(): Map<String, Any?> = mapOf(
-        "text" to text,
-        "order" to order,
-        "done" to done,
-        "doneAt" to doneAt,
-        "createdAt" to createdAt,
-        "createdBy" to createdBy,
-        "putAwayUntil" to putAwayUntil,
-    )
+    fun isActive(now: Long): Boolean = !deleted && !done && !isPutAway(now)
 }
 
-private fun DocumentSnapshot.toItem() = Item(
+private fun DocumentSnapshot.toItem(owner: String) = Item(
     id = id,
+    owner = owner,
     text = getString("text") ?: "",
     order = getDouble("order") ?: 0.0,
-    done = getBoolean("done") ?: false,
-    doneAt = getTimestamp("doneAt"),
     createdAt = getTimestamp("createdAt"),
     createdBy = getString("createdBy") ?: "",
+    done = getBoolean("done") ?: false,
+    doneAt = getTimestamp("doneAt"),
+    doneBy = getString("doneBy"),
     putAwayUntil = getTimestamp("putAwayUntil"),
+    putAwayAt = getTimestamp("putAwayAt"),
+    putAwayBy = getString("putAwayBy"),
+    deleted = getBoolean("deleted") ?: false,
+    deletedAt = getTimestamp("deletedAt"),
+    deletedBy = getString("deletedBy"),
+    watchers = (get("watchers") as? List<*>).orEmpty().filterIsInstance<String>(),
 )
 
+/** Includes deleted items: the UI hides them, reminders still report on them. */
 data class ListState(val items: List<Item>, val error: String? = null)
 
 /** Who may use the app, from the private `allowed` collection in Firestore. */
@@ -57,12 +71,83 @@ sealed interface Access {
     data class Granted(val emails: List<String>) : Access
 }
 
+enum class Repeat(val label: String) { OFF("Off"), DAILY("Daily"), WEEKLY("Weekly"), MONTHLY("Monthly") }
+
+/**
+ * When someone's reminder notification goes off.
+ * dayOfWeek: 1 = Monday .. 7 = Sunday. dayOfMonth: 1..31 (clamped to short months).
+ */
+data class Schedule(
+    val repeat: Repeat = Repeat.OFF,
+    val hour: Int = 9,
+    val minute: Int = 0,
+    val dayOfWeek: Int = 1,
+    val dayOfMonth: Int = 1,
+) {
+    fun toMap() = mapOf(
+        "repeat" to repeat.name, "hour" to hour, "minute" to minute,
+        "dayOfWeek" to dayOfWeek, "dayOfMonth" to dayOfMonth,
+    )
+
+    companion object {
+        fun from(map: Map<*, *>?): Schedule {
+            if (map == null) return Schedule()
+            fun int(key: String, default: Int) = (map[key] as? Number)?.toInt() ?: default
+            return Schedule(
+                repeat = runCatching { Repeat.valueOf(map["repeat"] as String) }.getOrDefault(Repeat.OFF),
+                hour = int("hour", 9),
+                minute = int("minute", 0),
+                dayOfWeek = int("dayOfWeek", 1),
+                dayOfMonth = int("dayOfMonth", 1),
+            )
+        }
+    }
+}
+
+data class Profile(val name: String?, val schedule: Schedule)
+
+private val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
+
+fun formatDay(date: Date): String = date.toInstant().atZone(ZoneId.systemDefault()).format(dayFormat)
+
+fun formatDay(ts: Timestamp?): String = ts?.let { formatDay(it.toDate()) } ?: "recently"
+
+/**
+ * One line saying what has happened to an item, as seen by [me], e.g.
+ * "Put away Mon, Dec 7 by you · back Mon, Dec 14".
+ * [nameOf] turns an email into a first name. [position] is its place on the list.
+ */
+fun statusLine(item: Item, now: Long, me: String, nameOf: (String) -> String, position: Int?): String {
+    fun byWho(email: String?) = when {
+        email.isNullOrBlank() -> ""
+        email == me -> " by you"
+        else -> " by ${nameOf(email)}"
+    }
+    val list = if (item.owner == me) "your list" else "${nameOf(item.owner)}'s list"
+    return when {
+        item.deleted -> "Deleted ${formatDay(item.deletedAt)}${byWho(item.deletedBy)}"
+        item.done -> "Completed ${formatDay(item.doneAt)}${byWho(item.doneBy)}"
+        item.isPutAway(now) ->
+            "Put away ${formatDay(item.putAwayAt)}${byWho(item.putAwayBy)} · back ${formatDay(item.putAwayUntil)}"
+        position != null -> "#$position on $list"
+        else -> "On $list"
+    }
+}
+
+/** 1-based place of [item] among the active items of its list. */
+fun positionOf(item: Item, list: List<Item>, now: Long): Int? =
+    list.filter { it.isActive(now) }.sortedBy { it.order }.indexOfFirst { it.id == item.id }
+        .takeIf { it >= 0 }?.plus(1)
+
 /**
  * Firestore layout:
  *   allowed/{email}               (created by hand in the Firebase console; not in the repo)
- *   users/{email}                 { name, email }
- *   lists/{ownerEmail}/items/{id} { text, order, done, doneAt, createdAt, createdBy, putAwayUntil }
+ *   users/{email}                 { name, email, schedule }
+ *   lists/{ownerEmail}/items/{id} { text, order, createdAt, createdBy, done, doneAt, doneBy,
+ *                                   putAwayUntil, putAwayAt, putAwayBy,
+ *                                   deleted, deletedAt, deletedBy, watchers[] }
  *
+ * Deleting only marks an item deleted, so reminders can still say what happened.
  * Writes don't need awaiting: Firestore applies them locally at once and syncs
  * in the background (also when offline).
  */
@@ -71,16 +156,21 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
     private fun items(owner: String) =
         db.collection("lists").document(owner).collection("items")
 
+    private fun item(owner: String, id: String) = items(owner).document(id)
+
     fun itemsFlow(owner: String): Flow<ListState> = callbackFlow {
         val reg = items(owner).addSnapshotListener { snap, err ->
             if (err != null) {
                 trySend(ListState(emptyList(), err.message ?: "Couldn't load the list"))
             } else if (snap != null) {
-                trySend(ListState(snap.documents.map { it.toItem() }.sortedBy { it.order }))
+                trySend(ListState(snap.documents.map { it.toItem(owner) }.sortedBy { it.order }))
             }
         }
         awaitClose { reg.remove() }
     }
+
+    suspend fun getItems(owner: String): List<Item> =
+        items(owner).get().await().documents.map { it.toItem(owner) }.sortedBy { it.order }
 
     /**
      * The allowed accounts. The security rules only let allowed accounts read
@@ -101,16 +191,30 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
         awaitClose { reg.remove() }
     }
 
-    fun nameFlow(email: String): Flow<String?> = callbackFlow {
+    suspend fun getAllowed(): List<String> =
+        db.collection("allowed").get().await().documents.map { it.id.lowercase() }
+
+    private fun DocumentSnapshot.toProfile() =
+        Profile(getString("name"), Schedule.from(get("schedule") as? Map<*, *>))
+
+    fun profileFlow(email: String): Flow<Profile> = callbackFlow {
         val reg = db.collection("users").document(email).addSnapshotListener { snap, _ ->
-            trySend(snap?.getString("name"))
+            trySend(snap?.toProfile() ?: Profile(null, Schedule()))
         }
         awaitClose { reg.remove() }
     }
 
+    suspend fun getProfile(email: String): Profile =
+        db.collection("users").document(email).get().await().toProfile()
+
     fun saveProfile(email: String, name: String) {
         db.collection("users").document(email)
             .set(mapOf("name" to name, "email" to email), SetOptions.merge())
+    }
+
+    fun saveSchedule(email: String, schedule: Schedule) {
+        db.collection("users").document(email)
+            .set(mapOf("schedule" to schedule.toMap()), SetOptions.merge())
     }
 
     fun add(owner: String, text: String, by: String, order: Double) {
@@ -118,45 +222,65 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
             mapOf(
                 "text" to text,
                 "order" to order,
-                "done" to false,
-                "doneAt" to null,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "createdBy" to by,
-                "putAwayUntil" to null,
+                "done" to false,
+                "deleted" to false,
+                "watchers" to emptyList<String>(),
             )
         )
     }
 
     fun setText(owner: String, id: String, text: String) {
-        items(owner).document(id).update("text", text)
+        item(owner, id).update("text", text)
     }
 
-    fun setDone(owner: String, id: String, done: Boolean) {
-        items(owner).document(id).update(
+    fun setDone(owner: String, id: String, done: Boolean, by: String) {
+        item(owner, id).update(
             mapOf(
                 "done" to done,
                 "doneAt" to if (done) FieldValue.serverTimestamp() else null,
+                "doneBy" to if (done) by else null,
                 "putAwayUntil" to null,
             )
         )
     }
 
-    fun putAway(owner: String, id: String, until: Date?) {
-        items(owner).document(id).update("putAwayUntil", until?.let { Timestamp(it) })
+    fun putAway(owner: String, id: String, until: Date, by: String) {
+        item(owner, id).update(
+            mapOf(
+                "putAwayUntil" to Timestamp(until),
+                "putAwayAt" to FieldValue.serverTimestamp(),
+                "putAwayBy" to by,
+            )
+        )
     }
 
-    fun delete(owner: String, id: String) {
-        items(owner).document(id).delete()
+    fun bringBack(owner: String, id: String) {
+        item(owner, id).update("putAwayUntil", null)
     }
 
-    fun restore(owner: String, item: Item) {
-        items(owner).document(item.id).set(item.toMap())
+    fun delete(owner: String, id: String, by: String) {
+        item(owner, id).update(
+            mapOf("deleted" to true, "deletedAt" to FieldValue.serverTimestamp(), "deletedBy" to by)
+        )
+    }
+
+    fun undelete(owner: String, id: String) {
+        item(owner, id).update(mapOf("deleted" to false, "deletedAt" to null, "deletedBy" to null))
+    }
+
+    fun setWatching(owner: String, id: String, me: String, watching: Boolean) {
+        item(owner, id).update(
+            "watchers",
+            if (watching) FieldValue.arrayUnion(me) else FieldValue.arrayRemove(me),
+        )
     }
 
     /** Saves a new priority order: first id = top of the list. */
     fun reorder(owner: String, ids: List<String>) {
         val batch = db.batch()
-        ids.forEachIndexed { i, id -> batch.update(items(owner).document(id), "order", i.toDouble()) }
+        ids.forEachIndexed { i, id -> batch.update(item(owner, id), "order", i.toDouble()) }
         batch.commit()
     }
 }
