@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -46,6 +47,8 @@ enum class AccentColor(val label: String, main: Long, deep: Long) {
     }
 }
 
+enum class WidgetStyle(val label: String) { CLEAR("Clear"), GLASS("Dark glass"), SOLID("Solid") }
+
 enum class ThemeMode(val label: String) { SYSTEM("Match phone"), LIGHT("Light"), DARK("Dark") }
 
 /** Look-and-feel settings kept on this phone. */
@@ -57,12 +60,26 @@ object LookPrefs {
         private set
     var wallpaperColors by mutableStateOf(false)
         private set
+    var widgetStyle by mutableStateOf(WidgetStyle.CLEAR)
+        private set
+
+    /** Read directly by the widgets, which may run without the app open. */
+    fun widgetStyle(context: Context): WidgetStyle =
+        runCatching {
+            WidgetStyle.valueOf(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("widget", null)!!)
+        }.getOrDefault(WidgetStyle.CLEAR)
+
+    fun setWidgetStyle(context: Context, style: WidgetStyle) {
+        widgetStyle = style
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("widget", style.name).apply()
+    }
 
     fun init(context: Context) {
         if (ready) return
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         themeMode = runCatching { ThemeMode.valueOf(p.getString("mode", null)!!) }.getOrDefault(ThemeMode.SYSTEM)
         wallpaperColors = p.getBoolean("wallpaper", false)
+        widgetStyle = widgetStyle(context)
         ready = true
     }
 
@@ -77,6 +94,7 @@ object LookPrefs {
     }
 }
 
+@OptIn(ExperimentalTextApi::class)
 private fun nunito(weight: Int) = Font(
     R.font.nunito,
     weight = FontWeight(weight),

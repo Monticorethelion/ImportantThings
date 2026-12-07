@@ -707,6 +707,7 @@ private fun OverviewScreen(sections: List<OverviewSection>, onOpen: (String) -> 
 @Composable
 private fun SettingsScreen(myColor: AccentColor?, onColor: (AccentColor) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -773,6 +774,22 @@ private fun SettingsScreen(myColor: AccentColor?, onColor: (AccentColor) -> Unit
                 }
                 Subtle("Theme and background apply to this phone only.")
             }
+
+            Spacer(Modifier.height(24.dp))
+            Text("Widget background", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WidgetStyle.entries.forEach { w ->
+                    FilterChip(
+                        selected = LookPrefs.widgetStyle == w,
+                        onClick = {
+                            LookPrefs.setWidgetStyle(context, w)
+                            scope.launch { runCatching { ListsWidget.redrawAll(context) } }
+                        },
+                        label = { Text(w.label) },
+                    )
+                }
+            }
+            Subtle("Clear shows your wallpaper behind white text.")
         }
     }
 }

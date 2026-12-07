@@ -19,6 +19,7 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
+import androidx.glance.unit.ColorProvider as GlanceColor
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -61,23 +62,40 @@ abstract class ListsWidget(private val kind: WidgetKind) : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val sections = load(context)
-        provideContent { GlanceTheme { Content(sections) } }
+        val style = LookPrefs.widgetStyle(context)
+        provideContent { GlanceTheme { Content(sections, style) } }
     }
 
+    private var style = WidgetStyle.CLEAR
+
+    /** Text colors: white over the wallpaper for Clear and Dark glass, theme colors for Solid. */
     @Composable
-    private fun Content(all: List<StoredSection>) {
+    private fun textColor(): GlanceColor =
+        if (style == WidgetStyle.SOLID) GlanceTheme.colors.onSurface else ColorProvider(day = Color.White, night = Color.White)
+
+    @Composable
+    private fun subtleColor(): GlanceColor =
+        if (style == WidgetStyle.SOLID) GlanceTheme.colors.onSurfaceVariant
+        else ColorProvider(day = Color(0xD9FFFFFF), night = Color(0xD9FFFFFF))
+
+    @Composable
+    private fun Content(all: List<StoredSection>, widgetStyle: WidgetStyle) {
+        style = widgetStyle
+        val base = GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(20.dp)
+        val withBackground = when (widgetStyle) {
+            WidgetStyle.CLEAR -> base
+            WidgetStyle.GLASS -> base.background(ColorProvider(day = Color(0x66000000), night = Color(0x66000000)))
+            WidgetStyle.SOLID -> base.background(GlanceTheme.colors.widgetBackground)
+        }
         val sections = if (kind == WidgetKind.MINE) all.take(1) else all
         Column(
-            GlanceModifier.fillMaxSize()
-                .appWidgetBackground()
-                .cornerRadius(20.dp)
-                .background(GlanceTheme.colors.widgetBackground)
+            withBackground
                 .padding(horizontal = 14.dp, vertical = if (kind == WidgetKind.NEXT) 8.dp else 12.dp)
                 .clickable(actionStartActivity<MainActivity>()),
             verticalAlignment = if (kind == WidgetKind.NEXT) Alignment.CenterVertically else Alignment.Top,
         ) {
             if (sections.isEmpty()) {
-                Text("Open Important Things to load your lists", style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 13.sp))
+                Text("Open Important Things to load your lists", style = TextStyle(color = textColor(), fontSize = 13.sp))
             }
             sections.forEachIndexed { i, s ->
                 if (kind == WidgetKind.NEXT) {
@@ -100,7 +118,11 @@ abstract class ListsWidget(private val kind: WidgetKind) : GlanceAppWidget() {
     }
 
     private fun nameColor(color: AccentColor?) =
-        ColorProvider(day = color?.deep ?: Color(0xFF6A4BC4), night = color?.main ?: Color(0xFFC9B3FF))
+        if (style == WidgetStyle.SOLID) {
+            ColorProvider(day = color?.deep ?: Color(0xFF6A4BC4), night = color?.main ?: Color(0xFFC9B3FF))
+        } else {
+            ColorProvider(day = color?.main ?: Color(0xFFC9B3FF), night = color?.main ?: Color(0xFFC9B3FF))
+        }
 
     @Composable
     private fun Section(s: StoredSection) {
@@ -111,18 +133,18 @@ abstract class ListsWidget(private val kind: WidgetKind) : GlanceAppWidget() {
         }
         Spacer(GlanceModifier.height(2.dp))
         if (s.top.isEmpty()) {
-            Text("All clear!", style = TextStyle(fontSize = 13.sp, color = GlanceTheme.colors.onSurfaceVariant))
+            Text("All clear!", style = TextStyle(fontSize = 13.sp, color = subtleColor()))
         }
         s.top.forEachIndexed { n, text ->
             Text(
                 "${n + 1}. $text",
                 maxLines = 1,
-                style = TextStyle(fontSize = 13.sp, color = GlanceTheme.colors.onSurface),
+                style = TextStyle(fontSize = 13.sp, color = textColor()),
                 modifier = GlanceModifier.fillMaxWidth(),
             )
         }
         if (s.more > 0) {
-            Text("+${s.more} more", style = TextStyle(fontSize = 12.sp, color = GlanceTheme.colors.onSurfaceVariant))
+            Text("+${s.more} more", style = TextStyle(fontSize = 12.sp, color = subtleColor()))
         }
     }
 
@@ -134,7 +156,7 @@ abstract class ListsWidget(private val kind: WidgetKind) : GlanceAppWidget() {
             Text(
                 s.top.firstOrNull() ?: "All clear!",
                 maxLines = 1,
-                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = GlanceTheme.colors.onSurface),
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = textColor()),
             )
         }
     }
@@ -163,7 +185,7 @@ abstract class ListsWidget(private val kind: WidgetKind) : GlanceAppWidget() {
             redrawAll(context)
         }
 
-        private suspend fun redrawAll(context: Context) {
+        suspend fun redrawAll(context: Context) {
             QuickViewWidget().updateAll(context)
             MyListWidget().updateAll(context)
             NextUpWidget().updateAll(context)
