@@ -2,13 +2,14 @@ package io.github.monticorethelion.importantthings
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,10 +21,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -79,19 +76,6 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val context = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(context)
-        Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
-}
-
-@Composable
 fun App() {
     val auth = remember { Firebase.auth }
     var user by remember { mutableStateOf(auth.currentUser) }
@@ -140,7 +124,9 @@ private fun SignInScreen() {
     var error by remember { mutableStateOf<String?>(null) }
 
     CenteredColumn {
-        Text("Important Things", style = MaterialTheme.typography.headlineMedium)
+        Image(painterResource(R.drawable.illustration_empty), null, Modifier.size(200.dp, 175.dp))
+        Spacer(Modifier.height(16.dp))
+        Text("Important Things", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(8.dp))
         Text("Sign in with your Google account to see your lists.", textAlign = TextAlign.Center)
         Spacer(Modifier.height(24.dp))
@@ -202,6 +188,6 @@ private suspend fun signInWithGoogle(context: Context): String? = try {
 
 private suspend fun signOut(context: Context) {
     Firebase.auth.signOut()
-    runCatching { QuickViewWidget.clear(context) }
+    runCatching { ListsWidget.clear(context) }
     runCatching { CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest()) }
 }

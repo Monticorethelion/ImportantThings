@@ -2,6 +2,6 @@
     <style name="Theme.ImportantThings" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
     </style>
-    <color name="background">#FFFBFE</color>
-    <color name="icon_background">#3F51B5</color>
+    <color name="background">#FFF8F4</color>
+    <color name="icon_background">#F0508A</color>
 </resources>

@@ -242,12 +242,13 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             PutAwayAlerts.sync(ctx, mine)
             Digest.sync(ctx, myProfile.schedule)
             val sections = buildList {
-                add(WidgetSection(myProfile.name ?: me.substringBefore("@"), mine))
+                add(WidgetSection(myProfile.name ?: me.substringBefore("@"), myProfile.color, mine))
                 if (partner != null) {
-                    add(WidgetSection(repo.getProfile(partner).name ?: partner.substringBefore("@"), repo.getItems(partner)))
+                    val p = repo.getProfile(partner)
+                    add(WidgetSection(p.name ?: partner.substringBefore("@"), p.color, repo.getItems(partner)))
                 }
             }
-            QuickViewWidget.update(ctx, sections)
+            ListsWidget.update(ctx, sections)
             Result.success()
         } catch (e: Exception) {
             Result.retry()

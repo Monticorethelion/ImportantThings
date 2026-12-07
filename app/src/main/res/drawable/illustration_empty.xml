@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A clipboard with ticked lines, a heart and sparkles. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp"
+    android:height="140dp"
+    android:viewportWidth="160"
+    android:viewportHeight="140">
+    <!-- soft blob behind -->
+    <path
+        android:fillColor="#FFE3EC"
+        android:pathData="M80,8 C118,8 150,30 148,70 C146,108 116,132 78,132 C40,132 12,110 12,72 C12,34 42,8 80,8Z" />
+    <!-- clipboard -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#E8B4C8"
+        android:strokeWidth="3"
+        android:pathData="M52,26 h56 a8,8 0 0 1 8,8 v80 a8,8 0 0 1 -8,8 h-56 a8,8 0 0 1 -8,-8 v-80 a8,8 0 0 1 8,-8Z" />
+    <path
+        android:fillColor="#F0508A"
+        android:pathData="M66,20 h28 a5,5 0 0 1 5,5 v6 h-38 v-6 a5,5 0 0 1 5,-5Z" />
+    <!-- lines with ticks -->
+    <path android:strokeColor="#FFC928" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M56,52 l4,4 l8,-8" />
+    <path android:fillColor="#EADBE1" android:pathData="M76,50 h28 a3,3 0 0 1 0,6 h-28 a3,3 0 0 1 0,-6Z" />
+    <path android:strokeColor="#FFC928" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M56,72 l4,4 l8,-8" />
+    <path android:fillColor="#EADBE1" android:pathData="M76,70 h22 a3,3 0 0 1 0,6 h-22 a3,3 0 0 1 0,-6Z" />
+    <path android:strokeColor="#FFC928" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M56,92 l4,4 l8,-8" />
+    <path android:fillColor="#EADBE1" android:pathData="M76,90 h26 a3,3 0 0 1 0,6 h-26 a3,3 0 0 1 0,-6Z" />
+    <!-- heart -->
+    <path
+        android:fillColor="#F0508A"
+        android:pathData="M128,100 c-6,-6 -14,-2 -14,5 c0,7 9,12 14,16 c5,-4 14,-9 14,-16 c0,-7 -8,-11 -14,-5Z" />
+    <!-- sparkles -->
+    <path android:fillColor="#FFC928" android:pathData="M28,40 l3,7 l7,3 l-7,3 l-3,7 l-3,-7 l-7,-3 l7,-3Z" />
+    <path android:fillColor="#9C7BF2" android:pathData="M134,30 l2,5 l5,2 l-5,2 l-2,5 l-2,-5 l-5,-2 l5,-2Z" />
+</vector>
