@@ -104,7 +104,7 @@ data class Schedule(
     }
 }
 
-data class Profile(val name: String?, val schedule: Schedule)
+data class Profile(val name: String?, val schedule: Schedule, val color: AccentColor? = null)
 
 private val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
 
@@ -142,7 +142,7 @@ fun positionOf(item: Item, list: List<Item>, now: Long): Int? =
 /**
  * Firestore layout:
  *   allowed/{email}               (created by hand in the Firebase console; not in the repo)
- *   users/{email}                 { name, email, schedule }
+ *   users/{email}                 { name, email, schedule, color }
  *   lists/{ownerEmail}/items/{id} { text, order, createdAt, createdBy, done, doneAt, doneBy,
  *                                   putAwayUntil, putAwayAt, putAwayBy,
  *                                   deleted, deletedAt, deletedBy, watchers[] }
@@ -195,7 +195,7 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
         db.collection("allowed").get().await().documents.map { it.id.lowercase() }
 
     private fun DocumentSnapshot.toProfile() =
-        Profile(getString("name"), Schedule.from(get("schedule") as? Map<*, *>))
+        Profile(getString("name"), Schedule.from(get("schedule") as? Map<*, *>), AccentColor.from(getString("color")))
 
     fun profileFlow(email: String): Flow<Profile> = callbackFlow {
         val reg = db.collection("users").document(email).addSnapshotListener { snap, _ ->
@@ -210,6 +210,11 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
     fun saveProfile(email: String, name: String) {
         db.collection("users").document(email)
             .set(mapOf("name" to name, "email" to email), SetOptions.merge())
+    }
+
+    fun saveColor(email: String, color: AccentColor) {
+        db.collection("users").document(email)
+            .set(mapOf("color" to color.name), SetOptions.merge())
     }
 
     fun saveSchedule(email: String, schedule: Schedule) {

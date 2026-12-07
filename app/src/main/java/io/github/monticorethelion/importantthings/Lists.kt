@@ -4,6 +4,38 @@ package io.github.monticorethelion.importantthings
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -111,6 +143,9 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
 
     var tab by rememberSaveable { mutableStateOf(TAB_ME) }
     var menuOpen by remember { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val myColor = myProfile?.color
+    val partnerColor = partnerProfile?.color
 
     // A tap on the reminder notification opens the Reminders tab.
     LaunchedEffect(activity?.requestedTab) {
@@ -122,13 +157,15 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     LaunchedEffect(Unit) { RefreshWorker.start(context) }
     LaunchedEffect(myState) { myState?.takeIf { it.error == null }?.let { PutAwayAlerts.sync(context, it.items) } }
     LaunchedEffect(myProfile?.schedule) { myProfile?.let { Digest.sync(context, it.schedule) } }
-    LaunchedEffect(myState, partnerState, partnerName) {
+    LaunchedEffect(myState, partnerState, partnerName, myProfile?.color, partnerProfile?.color) {
         val mine = myState?.takeIf { it.error == null } ?: return@LaunchedEffect
         val sections = buildList {
-            add(WidgetSection(myName, mine.items))
-            partnerState?.takeIf { it.error == null }?.let { add(WidgetSection(partnerName, it.items)) }
+            add(WidgetSection(myName, myProfile?.color, mine.items))
+            partnerState?.takeIf { it.error == null }?.let {
+                add(WidgetSection(partnerName, partnerProfile?.color, it.items))
+            }
         }
-        runCatching { QuickViewWidget.update(context, sections) }
+        runCatching { ListsWidget.update(context, sections) }
     }
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -151,62 +188,115 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     }
     val selected = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0)
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Important Things") },
-                actions = {
-                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Menu") }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Check for updates") },
-                            onClick = { menuOpen = false; checkUpdates = System.currentTimeMillis() },
+    if (showSettings) {
+        BackHandler { showSettings = false }
+        AccentTheme(myColor) {
+            SettingsScreen(
+                myColor = myColor,
+                onColor = { repo.saveColor(me, it) },
+                onBack = { showSettings = false },
+            )
+        }
+        return
+    }
+
+    val accent = if (tabs[selected].first == TAB_PARTNER) partnerColor else myColor
+    AccentTheme(accent) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            "Important Things",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.primary,
                         )
-                        DropdownMenuItem(
-                            text = { Text("Sign out ($me)") },
-                            onClick = { menuOpen = false; onSignOut() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Version ${BuildConfig.VERSION_NAME}") },
-                            enabled = false,
-                            onClick = {},
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                    actions = {
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Menu") }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Settings") },
+                                leadingIcon = { Icon(Icons.Default.Settings, null) },
+                                onClick = { menuOpen = false; showSettings = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Check for updates") },
+                                leadingIcon = { Icon(Icons.Default.Refresh, null) },
+                                onClick = { menuOpen = false; checkUpdates = System.currentTimeMillis() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Sign out") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null) },
+                                onClick = { menuOpen = false; onSignOut() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Version ${BuildConfig.VERSION_NAME}") },
+                                enabled = false,
+                                onClick = {},
+                            )
+                        }
+                    },
+                )
+            },
+            snackbarHost = { SnackbarHost(snackbar) },
+        ) { padding ->
+            Column(Modifier.padding(padding).fillMaxSize()) {
+                update?.let { UpdateBanner(it) }
+                PrimaryTabRow(
+                    selectedTabIndex = selected,
+                    containerColor = MaterialTheme.colorScheme.background,
+                ) {
+                    tabs.forEach { (id, label) ->
+                        val tabColor = when (id) {
+                            TAB_ME -> myColor
+                            TAB_PARTNER -> partnerColor
+                            else -> null
+                        }
+                        Tab(
+                            selected = tab == id,
+                            onClick = { tab = id },
+                            selectedContentColor = MaterialTheme.colorScheme.primary,
+                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (tabColor != null) {
+                                        Box(Modifier.size(8.dp).clip(CircleShape).background(tabColor.main))
+                                        Spacer(Modifier.width(6.dp))
+                                    }
+                                    Text(
+                                        label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                }
+                            },
                         )
                     }
-                },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            update?.let { UpdateBanner(it) }
-            PrimaryTabRow(selectedTabIndex = selected) {
-                tabs.forEach { (id, label) ->
-                    Tab(
-                        selected = tab == id,
-                        onClick = { tab = id },
-                        text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                }
+                when (tabs[selected].first) {
+                    TAB_ME -> ListScreen(me, myState, me, nameOf, repo, snackbar)
+                    TAB_PARTNER -> ListScreen(partner!!, partnerState, me, nameOf, repo, snackbar)
+                    TAB_TOP -> OverviewScreen(
+                        sections = listOfNotNull(
+                            OverviewSection(TAB_ME, myName, myColor, myState),
+                            partner?.let { OverviewSection(TAB_PARTNER, partnerName, partnerColor, partnerState) },
+                        ),
+                        onOpen = { tab = it },
+                    )
+                    else -> RemindersScreen(
+                        me = me,
+                        partner = partner,
+                        lists = listOfNotNull(myState, partnerState),
+                        schedule = myProfile?.schedule ?: Schedule(),
+                        onSchedule = { repo.saveSchedule(me, it) },
+                        nameOf = nameOf,
+                        repo = repo,
                     )
                 }
-            }
-            when (tabs[selected].first) {
-                TAB_ME -> ListScreen(me, myState, me, nameOf, repo, snackbar)
-                TAB_PARTNER -> ListScreen(partner!!, partnerState, me, nameOf, repo, snackbar)
-                TAB_TOP -> OverviewScreen(
-                    sections = listOfNotNull(
-                        Triple(TAB_ME, myName, myState),
-                        partner?.let { Triple(TAB_PARTNER, partnerName, partnerState) },
-                    ),
-                    onOpen = { tab = it },
-                )
-                else -> RemindersScreen(
-                    me = me,
-                    partner = partner,
-                    lists = listOfNotNull(myState, partnerState),
-                    schedule = myProfile?.schedule ?: Schedule(),
-                    onSchedule = { repo.saveSchedule(me, it) },
-                    nameOf = nameOf,
-                    repo = repo,
-                )
             }
         }
     }
@@ -274,6 +364,32 @@ private fun Subtle(text: String) {
 }
 
 @Composable
+private fun SwipeBackground(direction: SwipeToDismissBoxValue) {
+    val (color, icon, label, align) = when (direction) {
+        SwipeToDismissBoxValue.StartToEnd ->
+            listOf(MaterialTheme.colorScheme.primary, Icons.Default.Check, "Done", Alignment.CenterStart)
+        SwipeToDismissBoxValue.EndToStart ->
+            listOf(MaterialTheme.colorScheme.primaryContainer, Icons.Default.DateRange, "Put away", Alignment.CenterEnd)
+        SwipeToDismissBoxValue.Settled -> listOf(Color.Transparent, null, "", Alignment.Center)
+    }
+    color as Color
+    val onColor = if (direction == SwipeToDismissBoxValue.StartToEnd) MaterialTheme.colorScheme.onPrimary
+    else MaterialTheme.colorScheme.onPrimaryContainer
+    Box(
+        Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium).background(color).padding(horizontal = 20.dp),
+        contentAlignment = align as Alignment,
+    ) {
+        if (icon != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon as ImageVector, null, tint = onColor)
+                Spacer(Modifier.width(6.dp))
+                Text(label as String, color = onColor, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
 private fun BellButton(watching: Boolean, onToggle: () -> Unit) {
     IconButton(onClick = onToggle) {
         if (watching) {
@@ -310,6 +426,19 @@ private fun ListScreen(
     var showDone by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Item?>(null) }
     var puttingAway by remember { mutableStateOf<Item?>(null) }
+    var completingIds by remember { mutableStateOf(setOf<String>()) }
+
+    /** Ticks the box, lets the strike-through show for a moment, then moves it to Done. */
+    fun complete(item: Item) {
+        if (item.id in completingIds) return
+        completingIds = completingIds + item.id
+        scope.launch {
+            delay(450)
+            repo.setDone(owner, item.id, true, me)
+            delay(1000)
+            completingIds = completingIds - item.id
+        }
+    }
 
     fun byWho(email: String?) = when {
         email.isNullOrBlank() -> ""
@@ -365,46 +494,78 @@ private fun ListScreen(
         }
         if (state != null && ordered.isEmpty() && state.error == null) {
             item(key = "empty") {
-                Text(
-                    "Nothing here right now.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
-                )
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Image(painterResource(R.drawable.illustration_empty), null, Modifier.size(180.dp, 158.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text("All clear!", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                    Subtle("Add something above, or enjoy the calm.")
+                }
             }
         }
         items(ordered, key = { it.id }) { item ->
             ReorderableItem(reorderState, key = item.id) { isDragging ->
-                Surface(
-                    tonalElevation = if (isDragging) 6.dp else 0.dp,
-                    shadowElevation = if (isDragging) 6.dp else 0.dp,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(checked = false, onCheckedChange = { repo.setDone(owner, item.id, true, me) })
-                        Column(
-                            Modifier.weight(1f).clickable { editing = item }.padding(vertical = 12.dp),
-                        ) {
-                            Text(item.text)
-                            othersWatching(item)?.let { Subtle(it) }
+                val completing = item.id in completingIds
+                val swipe = rememberSwipeToDismissBoxState(
+                    confirmValueChange = { value ->
+                        when (value) {
+                            SwipeToDismissBoxValue.StartToEnd -> complete(item)
+                            SwipeToDismissBoxValue.EndToStart -> puttingAway = item
+                            SwipeToDismissBoxValue.Settled -> {}
                         }
-                        BellButton(me in item.watchers) { toggleBell(item) }
-                        ItemMenu(
-                            onPutAway = { puttingAway = item },
-                            onDelete = { deleteWithUndo(item) },
-                        )
-                        IconButton(
-                            onClick = {},
-                            modifier = Modifier.draggableHandle(
-                                onDragStarted = { dragging = true },
-                                onDragStopped = {
-                                    dragging = false
-                                    repo.reorder(owner, ordered.map { it.id })
-                                },
-                            ),
-                        ) { Icon(Icons.Default.Menu, "Drag to reorder") }
+                        false
+                    },
+                )
+                val elevation by animateDpAsState(if (isDragging) 10.dp else 1.dp, label = "drag")
+                val alpha by animateFloatAsState(if (completing) 0.45f else 1f, label = "complete")
+                SwipeToDismissBox(
+                    state = swipe,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                    backgroundContent = { SwipeBackground(swipe.dismissDirection) },
+                ) {
+                    Card(
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isDragging) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerLowest,
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = elevation),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().alpha(alpha).padding(start = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = completing, onCheckedChange = { complete(item) })
+                            Column(
+                                Modifier.weight(1f).clickable { editing = item }.padding(vertical = 14.dp),
+                            ) {
+                                Text(
+                                    item.text,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    textDecoration = if (completing) TextDecoration.LineThrough else null,
+                                )
+                                othersWatching(item)?.let { Subtle(it) }
+                            }
+                            BellButton(me in item.watchers) { toggleBell(item) }
+                            ItemMenu(
+                                onPutAway = { puttingAway = item },
+                                onDelete = { deleteWithUndo(item) },
+                            )
+                            IconButton(
+                                onClick = {},
+                                modifier = Modifier.draggableHandle(
+                                    onDragStarted = { dragging = true },
+                                    onDragStopped = {
+                                        dragging = false
+                                        repo.reorder(owner, ordered.map { it.id })
+                                    },
+                                ),
+                            ) {
+                                Icon(Icons.Default.Menu, "Drag to reorder", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }
@@ -416,20 +577,26 @@ private fun ListScreen(
             }
             if (showAway) {
                 items(away, key = { "away-" + it.id }) { item ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Card(
+                        modifier = Modifier.animateItem().padding(horizontal = 14.dp, vertical = 4.dp),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(item.text)
-                            Subtle(
-                                "Put away ${formatDay(item.putAwayAt)}${byWho(item.putAwayBy)} · " +
-                                    "back ${formatDay(item.putAwayUntil)}"
-                            )
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(item.text)
+                                Subtle(
+                                    "Put away ${formatDay(item.putAwayAt)}${byWho(item.putAwayBy)} · " +
+                                        "back ${formatDay(item.putAwayUntil)}"
+                                )
+                            }
+                            TextButton(onClick = { repo.bringBack(owner, item.id) }) { Text("Bring back") }
+                            BellButton(me in item.watchers) { toggleBell(item) }
+                            IconButton(onClick = { deleteWithUndo(item) }) { Icon(Icons.Default.Delete, "Delete") }
                         }
-                        TextButton(onClick = { repo.bringBack(owner, item.id) }) { Text("Bring back") }
-                        BellButton(me in item.watchers) { toggleBell(item) }
-                        IconButton(onClick = { deleteWithUndo(item) }) { Icon(Icons.Default.Delete, "Delete") }
                     }
                 }
             }
@@ -441,20 +608,26 @@ private fun ListScreen(
             }
             if (showDone) {
                 items(done, key = { "done-" + it.id }) { item ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Card(
+                        modifier = Modifier.animateItem().padding(horizontal = 14.dp, vertical = 4.dp),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                     ) {
-                        Checkbox(checked = true, onCheckedChange = { repo.setDone(owner, item.id, false, me) })
-                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                            Text(
-                                item.text,
-                                textDecoration = TextDecoration.LineThrough,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Subtle("Completed ${formatDay(item.doneAt)}${byWho(item.doneBy)}")
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = true, onCheckedChange = { repo.setDone(owner, item.id, false, me) })
+                            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                                Text(
+                                    item.text,
+                                    textDecoration = TextDecoration.LineThrough,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Subtle("Completed ${formatDay(item.doneAt)}${byWho(item.doneBy)}")
+                            }
+                            IconButton(onClick = { deleteWithUndo(item) }) { Icon(Icons.Default.Delete, "Delete") }
                         }
-                        IconButton(onClick = { deleteWithUndo(item) }) { Icon(Icons.Default.Delete, "Delete") }
                     }
                 }
             }
@@ -476,33 +649,147 @@ private fun ListScreen(
     }
 }
 
+private class OverviewSection(val tab: String, val name: String, val color: AccentColor?, val state: ListState?)
+
 @Composable
-private fun OverviewScreen(sections: List<Triple<String, String, ListState?>>, onOpen: (String) -> Unit) {
+private fun OverviewScreen(sections: List<OverviewSection>, onOpen: (String) -> Unit) {
     val now = rememberNow()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
-        items(sections, key = { it.first }) { (tab, name, state) ->
-            val items = state?.items.orEmpty().filter { !it.deleted }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+        items(sections, key = { it.tab }) { section ->
+            val items = section.state?.items.orEmpty().filter { !it.deleted }
             val active = items.filter { it.isActive(now) }.sortedBy { it.order }
             val away = items.count { it.isPutAway(now) }
-            Card(Modifier.fillMaxWidth().padding(bottom = 12.dp).clickable { onOpen(tab) }) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(name, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.padding(top = 4.dp))
-                    if (state == null) Subtle("Loading…")
-                    else if (active.isEmpty()) Subtle("Nothing right now")
-                    active.take(5).forEachIndexed { i, item ->
-                        Text("${i + 1}. ${item.text}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AccentTheme(section.color) {
+                Card(
+                    onClick = { onOpen(section.tab) },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                ) {
+                    Column(Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(12.dp).clip(CircleShape).background(section.color?.main ?: MaterialTheme.colorScheme.primary))
+                            Spacer(Modifier.width(8.dp))
+                            Text(section.name, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        if (section.state == null) Subtle("Loading…")
+                        else if (active.isEmpty()) Subtle("All clear!")
+                        active.take(5).forEachIndexed { i, item ->
+                            Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "${i + 1}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.width(22.dp),
+                                )
+                                Text(item.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        val extra = listOfNotNull(
+                            (active.size - 5).takeIf { it > 0 }?.let { "+$it more" },
+                            away.takeIf { it > 0 }?.let { "$it put away" },
+                        )
+                        if (extra.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Subtle(extra.joinToString(" · "))
+                        }
                     }
-                    val extra = listOfNotNull(
-                        (active.size - 5).takeIf { it > 0 }?.let { "+$it more" },
-                        away.takeIf { it > 0 }?.let { "$it put away" },
-                    )
-                    if (extra.isNotEmpty()) Subtle(extra.joinToString(" · "))
                 }
             }
         }
         item {
-            Subtle("Tip: add the Important Things widget to your home screen to see this at a glance.")
+            Subtle("Tip: long-press your home screen → Widgets → Important Things to see this at a glance.")
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(myColor: AccentColor?, onColor: (AccentColor) -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings", style = MaterialTheme.typography.headlineSmall) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).padding(horizontal = 20.dp).fillMaxSize()) {
+            Text("Your color", style = MaterialTheme.typography.titleMedium)
+            Subtle("Tints your list, your tab and your part of the widget, on both phones.")
+            Spacer(Modifier.height(12.dp))
+            AccentColor.entries.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    row.forEach { c ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(6.dp)) {
+                            Box(
+                                Modifier.size(48.dp).clip(CircleShape).background(c.main)
+                                    .then(
+                                        if (c == myColor) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                        else Modifier
+                                    )
+                                    .clickable { onColor(c) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (c == myColor) Icon(Icons.Default.Check, null, tint = Color.White)
+                            }
+                            Text(c.label, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+            Text("Theme", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemeMode.entries.forEach { m ->
+                    FilterChip(
+                        selected = LookPrefs.themeMode == m,
+                        onClick = { LookPrefs.setThemeMode(context, m) },
+                        label = { Text(m.label) },
+                    )
+                }
+            }
+
+            if (Build.VERSION.SDK_INT >= 31) {
+                Spacer(Modifier.height(24.dp))
+                Text("Background colors", style = MaterialTheme.typography.titleMedium)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !LookPrefs.wallpaperColors,
+                        onClick = { LookPrefs.setWallpaperColors(context, false) },
+                        label = { Text("App palette") },
+                    )
+                    FilterChip(
+                        selected = LookPrefs.wallpaperColors,
+                        onClick = { LookPrefs.setWallpaperColors(context, true) },
+                        label = { Text("Match wallpaper") },
+                    )
+                }
+                Subtle("Theme and background apply to this phone only.")
+            }
+
+            Spacer(Modifier.height(24.dp))
+            Text("Widget background", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WidgetStyle.entries.forEach { w ->
+                    FilterChip(
+                        selected = LookPrefs.widgetStyle == w,
+                        onClick = {
+                            LookPrefs.setWidgetStyle(context, w)
+                            scope.launch { runCatching { ListsWidget.redrawAll(context) } }
+                        },
+                        label = { Text(w.label) },
+                    )
+                }
+            }
+            Subtle("Clear shows your wallpaper behind white text.")
         }
     }
 }
@@ -582,7 +869,7 @@ private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
             Subtle("One notification listing the items you belled and what has happened to them.")
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Repeat.entries.forEach { r ->
-                    androidx.compose.material3.FilterChip(
+                    FilterChip(
                         selected = schedule.repeat == r,
                         onClick = { onSchedule(schedule.copy(repeat = r)) },
                         label = { Text(r.label) },
@@ -661,18 +948,27 @@ private fun AddRow(onAdd: (String) -> Unit) {
         if (t.isNotEmpty()) onAdd(t)
         text = ""
     }
-    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextField(
             value = text,
             onValueChange = { text = it },
-            placeholder = { Text("Add something important") },
+            placeholder = { Text("Add something important…") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            shape = MaterialTheme.shapes.extraLarge,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                unfocusedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.Sentences),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(8.dp))
-        IconButton(onClick = submit, enabled = text.isNotBlank()) { Icon(Icons.Default.Add, "Add") }
+        Spacer(Modifier.width(10.dp))
+        FilledIconButton(onClick = submit, enabled = text.isNotBlank(), modifier = Modifier.size(52.dp)) {
+            Icon(Icons.Default.Add, "Add")
+        }
     }
 }
 
@@ -688,15 +984,17 @@ private fun ItemMenu(onPutAway: () -> Unit, onDelete: () -> Unit) {
 
 @Composable
 private fun SectionHeader(title: String, expanded: Boolean, onToggle: () -> Unit) {
-    Column {
-        HorizontalDivider(Modifier.padding(top = 8.dp))
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(if (expanded) "Hide" else "Show", color = MaterialTheme.colorScheme.primary)
-        }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp).clickable(onClick = onToggle).padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(
+            if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+            if (expanded) "Hide" else "Show",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
