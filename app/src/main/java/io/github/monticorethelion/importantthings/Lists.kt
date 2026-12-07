@@ -160,9 +160,9 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     LaunchedEffect(myState, partnerState, partnerName, myProfile?.color, partnerProfile?.color) {
         val mine = myState?.takeIf { it.error == null } ?: return@LaunchedEffect
         val sections = buildList {
-            add(WidgetSection(myName, myProfile?.color, mine.items))
+            add(WidgetSection(LIST_ME, myName, myProfile?.color, mine.items))
             partnerState?.takeIf { it.error == null }?.let {
-                add(WidgetSection(partnerName, partnerProfile?.color, it.items))
+                add(WidgetSection(LIST_PARTNER, partnerName, partnerProfile?.color, it.items))
             }
         }
         runCatching { ListsWidget.update(context, sections) }
@@ -776,20 +776,8 @@ private fun SettingsScreen(myColor: AccentColor?, onColor: (AccentColor) -> Unit
             }
 
             Spacer(Modifier.height(24.dp))
-            Text("Widget background", style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WidgetStyle.entries.forEach { w ->
-                    FilterChip(
-                        selected = LookPrefs.widgetStyle == w,
-                        onClick = {
-                            LookPrefs.setWidgetStyle(context, w)
-                            scope.launch { runCatching { ListsWidget.redrawAll(context) } }
-                        },
-                        label = { Text(w.label) },
-                    )
-                }
-            }
-            Subtle("Clear shows your wallpaper behind white text.")
+            Text("Widget", style = MaterialTheme.typography.titleMedium)
+            Subtle("Widget settings live on the widget: long-press it on your home screen → Settings.")
         }
     }
 }

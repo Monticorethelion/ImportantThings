@@ -27,7 +27,7 @@
         <receiver
             android:name=".QuickViewWidgetReceiver"
             android:exported="true"
-            android:label="Both lists">
+            android:label="Important Things">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -36,29 +36,14 @@
                 android:resource="@xml/quick_view_widget" />
         </receiver>
 
-        <receiver
-            android:name=".MyListWidgetReceiver"
+        <activity
+            android:name=".WidgetConfigActivity"
             android:exported="true"
-            android:label="My list">
+            android:theme="@style/Theme.ImportantThings">
             <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/my_list_widget" />
-        </receiver>
-
-        <receiver
-            android:name=".NextUpWidgetReceiver"
-            android:exported="true"
-            android:label="Next up">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/next_up_widget" />
-        </receiver>
+        </activity>
 
         <provider
             android:name="androidx.core.content.FileProvider"

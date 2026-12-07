@@ -242,10 +242,10 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             PutAwayAlerts.sync(ctx, mine)
             Digest.sync(ctx, myProfile.schedule)
             val sections = buildList {
-                add(WidgetSection(myProfile.name ?: me.substringBefore("@"), myProfile.color, mine))
+                add(WidgetSection(LIST_ME, myProfile.name ?: me.substringBefore("@"), myProfile.color, mine))
                 if (partner != null) {
                     val p = repo.getProfile(partner)
-                    add(WidgetSection(p.name ?: partner.substringBefore("@"), p.color, repo.getItems(partner)))
+                    add(WidgetSection(LIST_PARTNER, p.name ?: partner.substringBefore("@"), p.color, repo.getItems(partner)))
                 }
             }
             ListsWidget.update(ctx, sections)
