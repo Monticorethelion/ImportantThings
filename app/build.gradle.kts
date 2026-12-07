@@ -9,7 +9,7 @@ plugins {
 
 // Bump this to publish a new release. CI tags it as v<appVersion> and the app
 // offers the update to both phones on next launch.
-val appVersion = "1.0.1"
+val appVersion = "1.1.0"
 
 // 1.2.3 -> 10203. Only versionName needs bumping.
 val appVersionCode = appVersion.split(".").map { it.toInt() }
@@ -81,6 +81,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.3")
     implementation("androidx.work:work-runtime-ktx:2.10.3")
+    implementation("androidx.glance:glance-appwidget:1.1.1")
+    implementation("androidx.glance:glance-material3:1.1.1")
 
     implementation(platform("com.google.firebase:firebase-bom:34.3.0"))
     implementation("com.google.firebase:firebase-auth")

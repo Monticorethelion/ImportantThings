@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -66,7 +68,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
@@ -78,24 +82,53 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import java.util.Date
+
+private const val TAB_ME = "me"
+private const val TAB_PARTNER = "partner"
+private const val TAB_TOP = "top"
 
 @Composable
 fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignOut: () -> Unit) {
     val context = LocalContext.current
-    val partnerName by remember(partner) { partner?.let { repo.nameFlow(it) } ?: flowOf(null) }
-        .collectAsStateWithLifecycle(initialValue = null)
+    val activity = context as? MainActivity
     val snackbar = remember { SnackbarHostState() }
-    var tab by rememberSaveable { mutableStateOf(0) }
+
+    val myState by remember(me) { repo.itemsFlow(me) }.collectAsStateWithLifecycle(initialValue = null)
+    val partnerState by remember(partner) { partner?.let { repo.itemsFlow(it) } ?: flowOf(null) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val myProfile by remember(me) { repo.profileFlow(me) }.collectAsStateWithLifecycle(initialValue = null)
+    val partnerProfile by remember(partner) { partner?.let { repo.profileFlow(it) } ?: flowOf(null) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val partnerName = partnerProfile?.name ?: partner?.substringBefore("@") ?: ""
+    val nameOf: (String) -> String = { email ->
+        when (email) {
+            me -> myName
+            partner -> partnerName
+            else -> email.substringBefore("@")
+        }
+    }
+
+    var tab by rememberSaveable { mutableStateOf(TAB_ME) }
     var menuOpen by remember { mutableStateOf(false) }
+
+    // A tap on the reminder notification opens the Reminders tab.
+    LaunchedEffect(activity?.requestedTab) {
+        activity?.let { a -> a.requestedTab?.let { tab = it; a.requestedTab = null } }
+    }
 
     // Save my display name so the other phone can label my tab.
     LaunchedEffect(me, myName) { repo.saveProfile(me, myName) }
-
-    // Keep "put away" reminders for my own list scheduled on this phone.
-    LaunchedEffect(me) {
-        repo.itemsFlow(me).collect { if (it.error == null) Reminders.sync(context, it.items) }
+    LaunchedEffect(Unit) { RefreshWorker.start(context) }
+    LaunchedEffect(myState) { myState?.takeIf { it.error == null }?.let { PutAwayAlerts.sync(context, it.items) } }
+    LaunchedEffect(myProfile?.schedule) { myProfile?.let { Digest.sync(context, it.schedule) } }
+    LaunchedEffect(myState, partnerState, partnerName) {
+        val mine = myState?.takeIf { it.error == null } ?: return@LaunchedEffect
+        val sections = buildList {
+            add(WidgetSection(myName, mine.items))
+            partnerState?.takeIf { it.error == null }?.let { add(WidgetSection(partnerName, it.items)) }
+        }
+        runCatching { QuickViewWidget.update(context, sections) }
     }
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -109,6 +142,14 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
         update = runCatching { Updater.newerRelease(BuildConfig.VERSION_NAME) }.getOrNull()
         if (checkUpdates > 0 && update == null) snackbar.showSnackbar("You have the latest version")
     }
+
+    val tabs = buildList {
+        add(TAB_ME to myName)
+        if (partner != null) add(TAB_PARTNER to partnerName)
+        add(TAB_TOP to "Top")
+        add(MainActivity.TAB_REMINDERS to "Reminders")
+    }
+    val selected = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0)
 
     Scaffold(
         topBar = {
@@ -138,17 +179,35 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             update?.let { UpdateBanner(it) }
-            PrimaryTabRow(selectedTabIndex = if (partner == null) 0 else tab) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("$myName (me)") })
-                if (partner != null) {
+            PrimaryTabRow(selectedTabIndex = selected) {
+                tabs.forEach { (id, label) ->
                     Tab(
-                        selected = tab == 1, onClick = { tab = 1 },
-                        text = { Text(partnerName ?: partner.substringBefore("@")) },
+                        selected = tab == id,
+                        onClick = { tab = id },
+                        text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     )
                 }
             }
-            val owner = if (tab == 1 && partner != null) partner else me
-            ListScreen(owner = owner, me = me, repo = repo, snackbar = snackbar)
+            when (tabs[selected].first) {
+                TAB_ME -> ListScreen(me, myState, me, nameOf, repo, snackbar)
+                TAB_PARTNER -> ListScreen(partner!!, partnerState, me, nameOf, repo, snackbar)
+                TAB_TOP -> OverviewScreen(
+                    sections = listOfNotNull(
+                        Triple(TAB_ME, myName, myState),
+                        partner?.let { Triple(TAB_PARTNER, partnerName, partnerState) },
+                    ),
+                    onOpen = { tab = it },
+                )
+                else -> RemindersScreen(
+                    me = me,
+                    partner = partner,
+                    lists = listOfNotNull(myState, partnerState),
+                    schedule = myProfile?.schedule ?: Schedule(),
+                    onSchedule = { repo.saveSchedule(me, it) },
+                    nameOf = nameOf,
+                    repo = repo,
+                )
+            }
         }
     }
 }
@@ -192,13 +251,9 @@ private fun UpdateBanner(release: Updater.Release) {
     }
 }
 
+/** Current time, refreshed every minute so put-away items reappear on time. */
 @Composable
-private fun ListScreen(owner: String, me: String, repo: Repo, snackbar: SnackbarHostState) {
-    val state by remember(owner) { repo.itemsFlow(owner) }
-        .collectAsStateWithLifecycle(initialValue = null)
-    val scope = rememberCoroutineScope()
-
-    // Re-check every minute so put-away items reappear on time while the app is open.
+private fun rememberNow(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -206,9 +261,43 @@ private fun ListScreen(owner: String, me: String, repo: Repo, snackbar: Snackbar
             now = System.currentTimeMillis()
         }
     }
+    return now
+}
 
-    val all = state?.items.orEmpty()
-    val active = all.filter { !it.done && !it.isPutAway(now) }
+@Composable
+private fun Subtle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun BellButton(watching: Boolean, onToggle: () -> Unit) {
+    IconButton(onClick = onToggle) {
+        if (watching) {
+            Icon(Icons.Filled.Notifications, "Remove from my reminders", tint = MaterialTheme.colorScheme.primary)
+        } else {
+            Icon(Icons.Outlined.Notifications, "Include in my reminders")
+        }
+    }
+}
+
+@Composable
+private fun ListScreen(
+    owner: String,
+    state: ListState?,
+    me: String,
+    nameOf: (String) -> String,
+    repo: Repo,
+    snackbar: SnackbarHostState,
+) {
+    val scope = rememberCoroutineScope()
+    val now = rememberNow()
+
+    val all = state?.items.orEmpty().filter { !it.deleted }
+    val active = all.filter { it.isActive(now) }
     val away = all.filter { it.isPutAway(now) }.sortedBy { it.putAwayUntil }
     val done = all.filter { it.done }.sortedByDescending { it.doneAt }
 
@@ -222,13 +311,30 @@ private fun ListScreen(owner: String, me: String, repo: Repo, snackbar: Snackbar
     var editing by remember { mutableStateOf<Item?>(null) }
     var puttingAway by remember { mutableStateOf<Item?>(null) }
 
+    fun byWho(email: String?) = when {
+        email.isNullOrBlank() -> ""
+        email == me -> " by you"
+        else -> " by ${nameOf(email)}"
+    }
+
     fun deleteWithUndo(item: Item) {
-        repo.delete(owner, item.id)
+        repo.delete(owner, item.id, me)
         scope.launch {
             val result = snackbar.showSnackbar("Deleted \"${item.text}\"", actionLabel = "Undo")
-            if (result == SnackbarResult.ActionPerformed) repo.restore(owner, item)
+            if (result == SnackbarResult.ActionPerformed) repo.undelete(owner, item.id)
         }
     }
+
+    fun toggleBell(item: Item) {
+        val watching = me !in item.watchers
+        repo.setWatching(owner, item.id, me, watching)
+        if (watching) scope.launch { snackbar.showSnackbar("Added to your reminders") }
+    }
+
+    /** Who else has belled it, e.g. "In Monti's reminders". */
+    fun othersWatching(item: Item): String? =
+        item.watchers.filter { it != me }.takeIf { it.isNotEmpty() }
+            ?.joinToString(" and ") { nameOf(it) + "'s" }?.let { "In $it reminders" }
 
     val listState = rememberLazyListState()
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
@@ -244,7 +350,7 @@ private fun ListScreen(owner: String, me: String, repo: Repo, snackbar: Snackbar
     ) {
         item(key = "add") {
             AddRow { text ->
-                val order = (all.maxOfOrNull { it.order } ?: 0.0) + 1
+                val order = (state?.items?.maxOfOrNull { it.order } ?: 0.0) + 1
                 repo.add(owner, text, me, order)
             }
         }
@@ -257,7 +363,7 @@ private fun ListScreen(owner: String, me: String, repo: Repo, snackbar: Snackbar
                 )
             }
         }
-        if (state != null && ordered.isEmpty() && state?.error == null) {
+        if (state != null && ordered.isEmpty() && state.error == null) {
             item(key = "empty") {
                 Text(
                     "Nothing here right now.",
@@ -269,16 +375,22 @@ private fun ListScreen(owner: String, me: String, repo: Repo, snackbar: Snackbar
         }
         items(ordered, key = { it.id }) { item ->
             ReorderableItem(reorderState, key = item.id) { isDragging ->
-                Surface(tonalElevation = if (isDragging) 6.dp else 0.dp, shadowElevation = if (isDragging) 6.dp else 0.dp) {
+                Surface(
+                    tonalElevation = if (isDragging) 6.dp else 0.dp,
+                    shadowElevation = if (isDragging) 6.dp else 0.dp,
+                ) {
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = false, onCheckedChange = { repo.setDone(owner, item.id, true) })
-                        Text(
-                            item.text,
-                            modifier = Modifier.weight(1f).clickable { editing = item }.padding(vertical = 12.dp),
-                        )
+                        Checkbox(checked = false, onCheckedChange = { repo.setDone(owner, item.id, true, me) })
+                        Column(
+                            Modifier.weight(1f).clickable { editing = item }.padding(vertical = 12.dp),
+                        ) {
+                            Text(item.text)
+                            othersWatching(item)?.let { Subtle(it) }
+                        }
+                        BellButton(me in item.watchers) { toggleBell(item) }
                         ItemMenu(
                             onPutAway = { puttingAway = item },
                             onDelete = { deleteWithUndo(item) },
@@ -305,18 +417,18 @@ private fun ListScreen(owner: String, me: String, repo: Repo, snackbar: Snackbar
             if (showAway) {
                 items(away, key = { "away-" + it.id }) { item ->
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(item.text)
-                            Text(
-                                "Back ${formatDate(item.putAwayUntil!!.toDate())}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Subtle(
+                                "Put away ${formatDay(item.putAwayAt)}${byWho(item.putAwayBy)} · " +
+                                    "back ${formatDay(item.putAwayUntil)}"
                             )
                         }
-                        TextButton(onClick = { repo.putAway(owner, item.id, null) }) { Text("Bring back") }
+                        TextButton(onClick = { repo.bringBack(owner, item.id) }) { Text("Bring back") }
+                        BellButton(me in item.watchers) { toggleBell(item) }
                         IconButton(onClick = { deleteWithUndo(item) }) { Icon(Icons.Default.Delete, "Delete") }
                     }
                 }
@@ -330,16 +442,18 @@ private fun ListScreen(owner: String, me: String, repo: Repo, snackbar: Snackbar
             if (showDone) {
                 items(done, key = { "done-" + it.id }) { item ->
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = true, onCheckedChange = { repo.setDone(owner, item.id, false) })
-                        Text(
-                            item.text,
-                            modifier = Modifier.weight(1f),
-                            textDecoration = TextDecoration.LineThrough,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Checkbox(checked = true, onCheckedChange = { repo.setDone(owner, item.id, false, me) })
+                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                            Text(
+                                item.text,
+                                textDecoration = TextDecoration.LineThrough,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Subtle("Completed ${formatDay(item.doneAt)}${byWho(item.doneBy)}")
+                        }
                         IconButton(onClick = { deleteWithUndo(item) }) { Icon(Icons.Default.Delete, "Delete") }
                     }
                 }
@@ -355,10 +469,187 @@ private fun ListScreen(owner: String, me: String, repo: Repo, snackbar: Snackbar
     }
     puttingAway?.let { item ->
         PutAwayDialog(onDismiss = { puttingAway = null }) { until ->
-            repo.putAway(owner, item.id, until)
+            repo.putAway(owner, item.id, until, me)
             puttingAway = null
-            scope.launch { snackbar.showSnackbar("Put away until ${formatDate(until)}") }
+            scope.launch { snackbar.showSnackbar("Put away until ${formatDay(until)}") }
         }
+    }
+}
+
+@Composable
+private fun OverviewScreen(sections: List<Triple<String, String, ListState?>>, onOpen: (String) -> Unit) {
+    val now = rememberNow()
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
+        items(sections, key = { it.first }) { (tab, name, state) ->
+            val items = state?.items.orEmpty().filter { !it.deleted }
+            val active = items.filter { it.isActive(now) }.sortedBy { it.order }
+            val away = items.count { it.isPutAway(now) }
+            Card(Modifier.fillMaxWidth().padding(bottom = 12.dp).clickable { onOpen(tab) }) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(name, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.padding(top = 4.dp))
+                    if (state == null) Subtle("Loading…")
+                    else if (active.isEmpty()) Subtle("Nothing right now")
+                    active.take(5).forEachIndexed { i, item ->
+                        Text("${i + 1}. ${item.text}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    val extra = listOfNotNull(
+                        (active.size - 5).takeIf { it > 0 }?.let { "+$it more" },
+                        away.takeIf { it > 0 }?.let { "$it put away" },
+                    )
+                    if (extra.isNotEmpty()) Subtle(extra.joinToString(" · "))
+                }
+            }
+        }
+        item {
+            Subtle("Tip: add the Important Things widget to your home screen to see this at a glance.")
+        }
+    }
+}
+
+@Composable
+private fun RemindersScreen(
+    me: String,
+    partner: String?,
+    lists: List<ListState>,
+    schedule: Schedule,
+    onSchedule: (Schedule) -> Unit,
+    nameOf: (String) -> String,
+    repo: Repo,
+) {
+    val now = rememberNow()
+    val all = lists.flatMap { it.items }
+    val listsByOwner = all.groupBy { it.owner }
+    val mine = all.filter { me in it.watchers }
+    val theirs = partner?.let { p -> all.filter { p in it.watchers } }.orEmpty()
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
+        item(key = "schedule") { ScheduleCard(schedule, onSchedule) }
+        item(key = "mine-header") {
+            Text(
+                "Your reminders",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
+            )
+        }
+        if (mine.isEmpty()) {
+            item(key = "mine-empty") {
+                Subtle("Tap the bell on any item, on either list, to include it in your reminders.")
+            }
+        }
+        items(mine, key = { "mine-" + it.owner + it.id }) { item ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        item.text,
+                        textDecoration = if (item.deleted || item.done) TextDecoration.LineThrough else null,
+                    )
+                    Subtle(statusLine(item, now, me, nameOf, positionOf(item, listsByOwner[item.owner].orEmpty(), now)))
+                }
+                BellButton(true) { repo.setWatching(item.owner, item.id, me, false) }
+            }
+        }
+        if (partner != null && theirs.isNotEmpty()) {
+            item(key = "theirs-header") {
+                Text(
+                    "${nameOf(partner)}'s reminders",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
+                )
+            }
+            items(theirs, key = { "theirs-" + it.owner + it.id }) { item ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text(item.text)
+                    Subtle(statusLine(item, now, me, nameOf, positionOf(item, listsByOwner[item.owner].orEmpty(), now)))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
+    val context = LocalContext.current
+    var pickTime by remember { mutableStateOf(false) }
+    var dayMenu by remember { mutableStateOf(false) }
+    val time = java.time.LocalTime.of(schedule.hour, schedule.minute)
+    val timeText = time.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
+    val weekdays = java.time.DayOfWeek.entries
+
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Reminder schedule", style = MaterialTheme.typography.titleMedium)
+            Subtle("One notification listing the items you belled and what has happened to them.")
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Repeat.entries.forEach { r ->
+                    androidx.compose.material3.FilterChip(
+                        selected = schedule.repeat == r,
+                        onClick = { onSchedule(schedule.copy(repeat = r)) },
+                        label = { Text(r.label) },
+                    )
+                }
+            }
+            if (schedule.repeat != Repeat.OFF) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    when (schedule.repeat) {
+                        Repeat.WEEKLY -> {
+                            Text("Every")
+                            Column {
+                                TextButton(onClick = { dayMenu = true }) {
+                                    Text(weekdays[schedule.dayOfWeek - 1].getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()))
+                                }
+                                DropdownMenu(expanded = dayMenu, onDismissRequest = { dayMenu = false }) {
+                                    weekdays.forEach { d ->
+                                        DropdownMenuItem(
+                                            text = { Text(d.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())) },
+                                            onClick = { dayMenu = false; onSchedule(schedule.copy(dayOfWeek = d.value)) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Repeat.MONTHLY -> {
+                            Text("On day")
+                            Column {
+                                TextButton(onClick = { dayMenu = true }) { Text("${schedule.dayOfMonth}") }
+                                DropdownMenu(expanded = dayMenu, onDismissRequest = { dayMenu = false }) {
+                                    (1..31).forEach { d ->
+                                        DropdownMenuItem(
+                                            text = { Text("$d") },
+                                            onClick = { dayMenu = false; onSchedule(schedule.copy(dayOfMonth = d)) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        else -> Text("Every day")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text("at")
+                    TextButton(onClick = { pickTime = true }) { Text(timeText) }
+                }
+                schedule.nextAfter(java.time.ZonedDateTime.now())?.let { next ->
+                    Subtle("Next: ${formatDay(Date.from(next.toInstant()))} at $timeText")
+                }
+                TextButton(onClick = { DigestPreview.sendNow(context) }) { Text("Send me one now") }
+            }
+        }
+    }
+
+    if (pickTime) {
+        val state = androidx.compose.material3.rememberTimePickerState(schedule.hour, schedule.minute, false)
+        AlertDialog(
+            onDismissRequest = { pickTime = false },
+            title = { Text("Reminder time") },
+            text = { androidx.compose.material3.TimePicker(state = state) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickTime = false
+                    onSchedule(schedule.copy(hour = state.hour, minute = state.minute))
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -376,7 +667,7 @@ private fun AddRow(onAdd: (String) -> Unit) {
             onValueChange = { text = it },
             placeholder = { Text("Add something important") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             modifier = Modifier.weight(1f),
         )
@@ -469,13 +760,10 @@ private fun PutAwayDialog(onDismiss: () -> Unit, onPick: (Date) -> Unit) {
         title = { Text("Put away until…") },
         text = {
             Column {
-                Text(
-                    "It's hidden until then, and you'll get a reminder that morning.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Subtle("It's hidden until then, and the list's owner gets a notification that morning.")
                 choices.forEach { (label, day) ->
                     TextButton(onClick = { onPick(morningOf(day)) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("$label (${formatDate(morningOf(day))})", modifier = Modifier.fillMaxWidth())
+                        Text("$label (${formatDay(morningOf(day))})", modifier = Modifier.fillMaxWidth())
                     }
                 }
                 TextButton(onClick = { pickDate = true }, modifier = Modifier.fillMaxWidth()) {
@@ -487,8 +775,3 @@ private fun PutAwayDialog(onDismiss: () -> Unit, onPick: (Date) -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
-
-private val dateFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
-
-private fun formatDate(date: Date): String =
-    date.toInstant().atZone(ZoneId.systemDefault()).format(dateFormat)
