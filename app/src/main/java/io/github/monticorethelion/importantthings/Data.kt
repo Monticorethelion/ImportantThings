@@ -57,8 +57,7 @@ private fun DocumentSnapshot.toItem(owner: String) = Item(
     deleted = getBoolean("deleted") ?: false,
     deletedAt = getTimestamp("deletedAt"),
     deletedBy = getString("deletedBy"),
-    @Suppress("UNCHECKED_CAST")
-    watchers = (get("watchers") as? List<String>).orEmpty(),
+    watchers = (get("watchers") as? List<*>).orEmpty().filterIsInstance<String>(),
 )
 
 /** Includes deleted items: the UI hides them, reminders still report on them. */
