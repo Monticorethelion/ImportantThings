@@ -1,6 +1,4 @@
 <resources>
     <string name="app_name">Important Things</string>
-    <string name="widget_both">Top items on both lists</string>
-    <string name="widget_mine">Top items on your list</string>
-    <string name="widget_next">Next up on each list</string>
+    <string name="widget_both">Your lists at a glance. Long-press → Settings to choose what shows.</string>
 </resources>
