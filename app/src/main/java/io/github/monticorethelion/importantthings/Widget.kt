@@ -55,6 +55,9 @@ private data class StoredSection(val name: String, val color: AccentColor?, val 
     val total get() = top.size + more
 }
 
+/** A widget Column holds at most 10 children. */
+private const val MAX_LINES = 10
+
 /** How many lines each list gets, and the text size that makes it fit. */
 private class Plan(val fontSize: Float, val lines: List<Int>)
 
@@ -63,14 +66,14 @@ private class Plan(val fontSize: Float, val lines: List<Int>)
  * items as it has), then spare lines go round-robin to lists with more items.
  * Shrinks the text a little if 3 each won't fit.
  */
-private fun plan(sections: List<StoredSection>, heightDp: Float): Plan {
+private fun plan(sections: List<StoredSection>, heightDp: Float, fontScale: Float): Plan {
     val n = sections.size
     // Lines a list could use: its stored items, plus a "+N more" line if there are more.
-    val wanted = sections.map { s -> if (s.top.isEmpty()) 1 else s.top.size + if (s.more > 0) 1 else 0 }
+    val wanted = sections.map { s -> if (s.top.isEmpty()) 1 else minOf(MAX_LINES, s.top.size + if (s.more > 0) 1 else 0) }
     var last = Plan(11f, wanted.map { minOf(it, 3) })
     for (font in listOf(13f, 12f, 11f)) {
-        val lineH = font * 1.45f
-        val headerH = font * 1.45f + 6f
+        val lineH = font * 1.5f * fontScale
+        val headerH = (font + 1) * 1.5f * fontScale + 2f
         val usable = heightDp - 24f - n * headerH - (n - 1).coerceAtLeast(0) * 8f
         var budget = (usable / lineH).toInt()
         val lines = wanted.map { minOf(it, 3) }.toMutableList()
@@ -110,10 +113,12 @@ abstract class ListsWidget(private val kind: WidgetKind) : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val sections = load(context)
         val style = LookPrefs.widgetStyle(context)
+        fontScale = context.resources.configuration.fontScale
         provideContent { GlanceTheme { Content(sections, style) } }
     }
 
     private var style = WidgetStyle.CLEAR
+    private var fontScale = 1f
 
     /** Text colors: white over the wallpaper for Clear and Dark glass, theme colors for Solid. */
     @Composable
@@ -135,7 +140,7 @@ abstract class ListsWidget(private val kind: WidgetKind) : GlanceAppWidget() {
             WidgetStyle.SOLID -> base.background(GlanceTheme.colors.widgetBackground)
         }
         val sections = if (kind == WidgetKind.MINE) all.take(1) else all
-        val layout = plan(sections, LocalSize.current.height.value)
+        val layout = plan(sections, LocalSize.current.height.value, fontScale)
         Column(
             withBackground
                 .padding(horizontal = 14.dp, vertical = if (kind == WidgetKind.NEXT) 8.dp else 12.dp)
@@ -174,29 +179,40 @@ abstract class ListsWidget(private val kind: WidgetKind) : GlanceAppWidget() {
 
     @Composable
     private fun Section(s: StoredSection, lines: Int, font: Float) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(s.color)
-            Spacer(GlanceModifier.width(6.dp))
-            Text(s.name, maxLines = 1, style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (font + 1).sp, color = nameColor(s.color)))
+        // Each list gets its own Column: a widget Column shows at most 10 children,
+        // so putting both lists' lines in one Column cut off the second list.
+        Column(GlanceModifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Dot(s.color)
+                Spacer(GlanceModifier.width(6.dp))
+                Text(s.name, maxLines = 1, style = TextStyle(fontWeight = FontWeight.Bold, fontSize = (font + 1).sp, color = nameColor(s.color)))
+            }
+            if (s.top.isEmpty()) {
+                Text("All clear!", style = TextStyle(fontSize = font.sp, color = subtleColor()))
+            } else {
+                SectionItems(s, lines.coerceAtMost(MAX_LINES), font)
+            }
         }
-        if (s.top.isEmpty()) {
-            Text("All clear!", style = TextStyle(fontSize = font.sp, color = subtleColor()))
-            return
-        }
+    }
+
+    @Composable
+    private fun SectionItems(s: StoredSection, lines: Int, font: Float) {
         // Use the last line for "+N more" when something is hidden and there's room for it.
         val hiddenIfAllLines = s.total - minOf(lines, s.top.size)
         val showMoreLine = hiddenIfAllLines > 0 && lines >= 4
         val itemCount = minOf(if (showMoreLine) lines - 1 else lines, s.top.size)
-        s.top.take(itemCount).forEachIndexed { n, text ->
-            Text(
-                "${n + 1}. $text",
-                maxLines = 1,
-                style = TextStyle(fontSize = font.sp, color = textColor()),
-                modifier = GlanceModifier.fillMaxWidth(),
-            )
-        }
-        if (showMoreLine) {
-            Text("+${s.total - itemCount} more", style = TextStyle(fontSize = (font - 1).sp, color = subtleColor()))
+        Column(GlanceModifier.fillMaxWidth()) {
+            s.top.take(itemCount).forEachIndexed { n, text ->
+                Text(
+                    "${n + 1}. $text",
+                    maxLines = 1,
+                    style = TextStyle(fontSize = font.sp, color = textColor()),
+                    modifier = GlanceModifier.fillMaxWidth(),
+                )
+            }
+            if (showMoreLine) {
+                Text("+${s.total - itemCount} more", style = TextStyle(fontSize = (font - 1).sp, color = subtleColor()))
+            }
         }
     }
 
