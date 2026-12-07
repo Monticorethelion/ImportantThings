@@ -1,0 +1,47 @@
+rules_version = '2';
+
+// Only accounts listed in the `allowed` collection can read or write anything.
+// That collection is created by hand in the Firebase console (one document per
+// allowed Google account, with the email address as the document ID), so the
+// addresses never appear in this public repo. Apps can't change it.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isListed(email) {
+      return exists(/databases/$(database)/documents/allowed/$(email));
+    }
+
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isAllowed() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && isListed(myEmail());
+    }
+
+    match /allowed/{email} {
+      allow read: if isAllowed();
+      allow write: if false;
+    }
+
+    // Profiles (display names for the tabs). You can only write your own.
+    match /users/{email} {
+      allow read: if isAllowed();
+      allow write: if isAllowed() && myEmail() == email;
+    }
+
+    // Each person's list. Both people can read and edit both lists.
+    // To make the other person's list read-only, change the write rule to:
+    //   allow write: if isAllowed() && myEmail() == owner;
+    match /lists/{owner}/items/{itemId} {
+      allow read, write: if isAllowed() && isListed(owner);
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
