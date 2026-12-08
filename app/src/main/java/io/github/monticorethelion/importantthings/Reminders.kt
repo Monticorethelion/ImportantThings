@@ -53,7 +53,7 @@ object Notify {
         )
         nm.createNotificationChannel(
             NotificationChannel(DIGEST_CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH)
-                .apply { description = "Your daily, weekly or monthly reminder about the items you belled" }
+                .apply { description = "Your daily, weekly or monthly check-in about an item you belled" }
         )
     }
 
@@ -237,8 +237,8 @@ fun Schedule.nextAfter(now: ZonedDateTime): ZonedDateTime? {
 }
 
 /**
- * Your reminder: one notification on your schedule listing every item you
- * belled (on either list) and what has happened to it.
+ * Your reminder: one check-in notification on your schedule about one of the
+ * items you belled (on either list), taking turns between them.
  *
  * Prefs: "at" = when the alarm is set for, "schedule" = the schedule, so the
  * next one can be set the moment one goes off, even offline or after a reboot.
@@ -330,28 +330,29 @@ class DigestWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val lists = allowed.associateWith { repo.getItems(it) }
             val names = allowed.associateWith { repo.getProfile(it).name ?: it.substringBefore("@") }
             val now = System.currentTimeMillis()
-            val lines = lists.values.flatten().filter { me in it.watchers }.map { item ->
+            val nameOf = { e: String -> names[e] ?: e.substringBefore("@") }
+            val mine = lists.values.flatten().filter { me in it.watchers }
+            val item = CheckIn.pick(ctx, mine)
+            val (title, body) = if (item != null) {
                 val pos = positionOf(item, lists[item.owner].orEmpty(), now)
-                "${item.text}: ${statusLine(item, now, me, { names[it] ?: it.substringBefore("@") }, pos)}"
-            }.toMutableList()
-            if (lines.isEmpty() && preview) {
-                lines += "Nothing belled yet: tap the bell on an item to include it."
+                val msg = CheckIn.message(item, now, me, nameOf, statusLine(item, now, me, nameOf, pos))
+                CheckIn.markShown(ctx, item, now)
+                msg.title to msg.body
+            } else if (preview) {
+                "Nothing belled yet" to "Tap the bell on an item to get check-ins about it."
+            } else {
+                return Result.success()
             }
-            if (lines.isNotEmpty()) {
-                val style = NotificationCompat.InboxStyle()
-                lines.take(7).forEach { style.addLine(it) }
-                if (lines.size > 7) style.setSummaryText("+${lines.size - 7} more")
-                val notification = NotificationCompat.Builder(ctx, Notify.DIGEST_CHANNEL)
-                    .setSmallIcon(R.drawable.ic_notification)
-                    .setContentTitle(if (lines.size == 1) "Reminder" else "Reminders (${lines.size})")
-                    .setContentText(lines.first())
-                    .setStyle(style)
-                    .setContentIntent(Notify.openAppIntent(ctx, MainActivity.TAB_REMINDERS))
-                    .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                    .setAutoCancel(true)
-                    .build()
-                Notify.post(ctx, Notify.DIGEST_ID, notification)
-            }
+            val notification = NotificationCompat.Builder(ctx, Notify.DIGEST_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Check-in")
+                .setContentText(title)
+                .setStyle(NotificationCompat.BigTextStyle().bigText("$title\n$body"))
+                .setContentIntent(Notify.openAppIntent(ctx, MainActivity.TAB_REMINDERS))
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setAutoCancel(true)
+                .build()
+            Notify.post(ctx, Notify.DIGEST_ID, notification)
             Result.success()
         } catch (e: Exception) {
             if (runAttemptCount < 3) Result.retry() else Result.failure()
