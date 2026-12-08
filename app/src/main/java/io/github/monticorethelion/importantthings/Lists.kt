@@ -193,6 +193,14 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     }
     val selected = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0)
 
+    // "What's changed": what the other person did since you last tapped Got it.
+    var changesSeen by remember { mutableLongStateOf(ChangesSeen.get(context)) }
+    val changesNow = rememberNow()
+    val changes = remember(myState, partnerState, changesSeen, changesNow, partnerName) {
+        val all = listOfNotNull(myState, partnerState).filter { it.error == null }.flatMap { it.items }
+        changesSince(all, changesSeen, changesNow, me, nameOf)
+    }
+
     if (showSettings) {
         BackHandler { showSettings = false }
         AccentTheme(myColor) {
@@ -251,6 +259,11 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
         ) { padding ->
             Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
                 update?.let { UpdateBanner(it) }
+                ChangesCard(changes) {
+                    val at = changes.maxOfOrNull { it.at } ?: System.currentTimeMillis()
+                    ChangesSeen.set(context, maxOf(at, System.currentTimeMillis()))
+                    changesSeen = ChangesSeen.get(context)
+                }
                 PrimaryTabRow(
                     selectedTabIndex = selected,
                     containerColor = MaterialTheme.colorScheme.background,
@@ -868,7 +881,7 @@ private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Text("Reminder schedule", style = MaterialTheme.typography.titleMedium)
-            Subtle("One notification listing the items you belled and what has happened to them.")
+            Subtle("A check-in about one of the items you belled. They take turns, so each one comes up.")
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Repeat.entries.forEach { r ->
                     FilterChip(

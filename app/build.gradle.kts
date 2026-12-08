@@ -9,7 +9,7 @@ plugins {
 
 // Bump this to publish a new release. CI tags it as v<appVersion> and the app
 // offers the update to both phones on next launch.
-val appVersion = "1.3.1"
+val appVersion = "1.4.0"
 
 // 1.2.3 -> 10203. Only versionName needs bumping.
 val appVersionCode = appVersion.split(".").map { it.toInt() }
