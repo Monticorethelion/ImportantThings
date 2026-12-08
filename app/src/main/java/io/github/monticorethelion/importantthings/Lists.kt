@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 
 package io.github.monticorethelion.importantthings
 
@@ -11,6 +11,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -204,6 +209,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     AccentTheme(accent) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = TopAndSides,
             topBar = {
                 TopAppBar(
                     title = {
@@ -241,9 +247,9 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                     },
                 )
             },
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding().imePadding()) },
         ) { padding ->
-            Column(Modifier.padding(padding).fillMaxSize()) {
+            Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
                 update?.let { UpdateBanner(it) }
                 PrimaryTabRow(
                     selectedTabIndex = selected,
@@ -632,6 +638,7 @@ private fun ListScreen(
                 }
             }
         }
+        item(key = "nav-space") { BottomBarSpacer() }
     }
 
     editing?.let { item ->
@@ -701,6 +708,7 @@ private fun OverviewScreen(sections: List<OverviewSection>, onOpen: (String) -> 
         item {
             Subtle("Tip: long-press your home screen → Widgets → Important Things to see this at a glance.")
         }
+        item(key = "nav-space") { BottomBarSpacer() }
     }
 }
 
@@ -710,6 +718,7 @@ private fun SettingsScreen(myColor: AccentColor?, onColor: (AccentColor) -> Unit
     val scope = rememberCoroutineScope()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = TopAndSides,
         topBar = {
             TopAppBar(
                 title = { Text("Settings", style = MaterialTheme.typography.headlineSmall) },
@@ -720,7 +729,9 @@ private fun SettingsScreen(myColor: AccentColor?, onColor: (AccentColor) -> Unit
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).padding(horizontal = 20.dp).fillMaxSize()) {
+        Column(
+            Modifier.padding(padding).padding(horizontal = 20.dp).fillMaxSize().verticalScroll(rememberScrollState()),
+        ) {
             Text("Your color", style = MaterialTheme.typography.titleMedium)
             Subtle("Tints your list, your tab and your part of the widget, on both phones.")
             Spacer(Modifier.height(12.dp))
@@ -778,6 +789,8 @@ private fun SettingsScreen(myColor: AccentColor?, onColor: (AccentColor) -> Unit
             Spacer(Modifier.height(24.dp))
             Text("Widget", style = MaterialTheme.typography.titleMedium)
             Subtle("Widget settings live on the widget: long-press it on your home screen → Settings.")
+            Spacer(Modifier.height(24.dp))
+            BottomBarSpacer()
         }
     }
 }
@@ -839,6 +852,7 @@ private fun RemindersScreen(
                 }
             }
         }
+        item(key = "nav-space") { BottomBarSpacer() }
     }
 }
 
