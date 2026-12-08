@@ -193,6 +193,7 @@ fun AppTheme(content: @Composable () -> Unit) {
         dark -> DarkPalette
         else -> LightPalette
     }
+    SystemBarsFollowTheme(dark)
     MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes, content = content)
 }
 
