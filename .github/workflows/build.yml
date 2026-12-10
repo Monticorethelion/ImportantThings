@@ -51,4 +51,3 @@ jobs:
           name: ImportantThings-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 2
-          compression-level: 0  # an APK is already zipped
