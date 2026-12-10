@@ -2,7 +2,8 @@ name: Build
 
 # Builds an installable APK for every pull request, so changes can be
 # tried on a phone before they're released. Download it from the run's
-# "Artifacts" section.
+# "Artifacts" section. Artifacts are kept for 2 days to stay under the
+# Actions storage quota; re-run the workflow if you need one again.
 on:
   pull_request:
   workflow_dispatch:
@@ -49,3 +50,5 @@ jobs:
         with:
           name: ImportantThings-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 2
+          compression-level: 0  # an APK is already zipped
