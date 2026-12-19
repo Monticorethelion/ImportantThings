@@ -11,14 +11,13 @@ it updates itself from this repo's GitHub Releases.
 - Working: two lists, Top and Reminders tabs, put away, bell reminders with a
   scheduled check-in, "What's changed" card, one configurable home-screen
   widget, colors and themes, in-app updates.
-- Open: [PR 8](https://github.com/Monticorethelion/ImportantThings/pull/8)
-  (delete test builds after 2 days), waiting on a decision since 2026-12-10.
+- Pull-request test builds now expire after 2 days.
 
 ## Next 3 steps
 
-1. Decide whether to merge PR 8.
-2. Check whether the GitHub Actions storage warning is still showing (see
+1. Check whether the GitHub Actions storage warning is still showing (see
    [BACKLOG](BACKLOG.md#open-questions)).
+2. Decide whether to update the README (feature list and a link here).
 3. Pick the next feature from the [BACKLOG](BACKLOG.md).
 
 ## Everything else

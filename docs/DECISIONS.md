@@ -47,6 +47,15 @@ approved are in [BACKLOG](BACKLOG.md).
 - **Reliable reminders:** switched to exact alarms with high-importance
   notifications after scheduled reminders didn't arrive or pop up.
 
+## 2026-12-19
+
+- **Pull-request test builds expire after 2 days** instead of GitHub's default
+  90, to stay under the Actions storage limit
+  ([PR 8](https://github.com/Monticorethelion/ImportantThings/pull/8)).
+- **Project docs live in this repo's `docs/` folder** (START HERE, DESIGN,
+  DECISIONS, BACKLOG), with no email addresses or personal details because the
+  repo is public. Where the old notes disagreed with the code, the code wins.
+
 ## Standing rules
 
 - Pull requests are merged only when Monti says so in his own words (for
