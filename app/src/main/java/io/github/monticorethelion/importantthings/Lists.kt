@@ -85,7 +85,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -100,6 +99,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,6 +109,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -129,7 +130,8 @@ private const val TAB_TOP = "top"
 fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignOut: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? MainActivity
-    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val messages = remember { Messages(SnackbarHostState(), scope) }
 
     val myState by remember(me) { repo.itemsFlow(me) }.collectAsStateWithLifecycle(initialValue = null)
     val partnerState by remember(partner) { partner?.let { repo.itemsFlow(it) } ?: flowOf(null) }
@@ -161,6 +163,13 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     LaunchedEffect(me, myName) { repo.saveProfile(me, myName) }
     LaunchedEffect(Unit) { RefreshWorker.start(context) }
     LaunchedEffect(myState) { myState?.takeIf { it.error == null }?.let { PutAwayAlerts.sync(context, it.items) } }
+    LaunchedEffect(myState, partnerState) {
+        // Only with both lists loaded: a reminder on a missing list would be cancelled.
+        val lists = listOfNotNull(myState, partnerState)
+        if (lists.size == (if (partner == null) 1 else 2) && lists.all { it.error == null }) {
+            TimedReminders.sync(context, lists.flatMap { it.items }, me)
+        }
+    }
     LaunchedEffect(myProfile?.schedule) { myProfile?.let { Digest.sync(context, it.schedule) } }
     LaunchedEffect(myState, partnerState, partnerName, myProfile?.color, partnerProfile?.color) {
         val mine = myState?.takeIf { it.error == null } ?: return@LaunchedEffect
@@ -181,8 +190,12 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     var checkUpdates by remember { mutableLongStateOf(0L) }
     var update by remember { mutableStateOf<Updater.Release?>(null) }
     LaunchedEffect(checkUpdates) {
-        update = runCatching { Updater.newerRelease(BuildConfig.VERSION_NAME) }.getOrNull()
-        if (checkUpdates > 0 && update == null) snackbar.showSnackbar("You have the latest version")
+        val result = runCatching { Updater.newerRelease(BuildConfig.VERSION_NAME) }
+        if (result.isSuccess) update = result.getOrNull()
+        if (checkUpdates > 0) {
+            if (result.isFailure) messages.show("Couldn't check for updates. Are you online?")
+            else if (update == null) messages.show("You have the latest version")
+        }
     }
 
     val tabs = buildList {
@@ -198,8 +211,11 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     val changesNow = rememberNow()
     val changes = remember(myState, partnerState, changesSeen, changesNow, partnerName) {
         val all = listOfNotNull(myState, partnerState).filter { it.error == null }.flatMap { it.items }
-        changesSince(all, changesSeen, changesNow, me, nameOf)
+        // Not changesNow alone: it can be a minute old, and would hide what just came in.
+        changesSince(all, changesSeen, maxOf(changesNow, System.currentTimeMillis()), me, nameOf)
     }
+    // Keeps each tab's half-typed text and scroll position while you're on another one.
+    val tabStates = rememberSaveableStateHolder()
 
     if (showSettings) {
         BackHandler { showSettings = false }
@@ -255,13 +271,13 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                     },
                 )
             },
-            snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding().imePadding()) },
+            snackbarHost = { SnackbarHost(messages.host, Modifier.navigationBarsPadding().imePadding()) },
         ) { padding ->
             Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
                 update?.let { UpdateBanner(it) }
                 ChangesCard(changes) {
-                    val at = changes.maxOfOrNull { it.at } ?: System.currentTimeMillis()
-                    ChangesSeen.set(context, maxOf(at, System.currentTimeMillis()))
+                    // Up to the newest one shown, so a change you haven't seen yet still appears.
+                    changes.maxOfOrNull { it.at }?.let { ChangesSeen.set(context, it) }
                     changesSeen = ChangesSeen.get(context)
                 }
                 PrimaryTabRow(
@@ -296,25 +312,28 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                         )
                     }
                 }
-                when (tabs[selected].first) {
-                    TAB_ME -> ListScreen(me, myState, me, nameOf, repo, snackbar)
-                    TAB_PARTNER -> ListScreen(partner!!, partnerState, me, nameOf, repo, snackbar)
-                    TAB_TOP -> OverviewScreen(
-                        sections = listOfNotNull(
-                            OverviewSection(TAB_ME, myName, myColor, myState),
-                            partner?.let { OverviewSection(TAB_PARTNER, partnerName, partnerColor, partnerState) },
-                        ),
-                        onOpen = { tab = it },
-                    )
-                    else -> RemindersScreen(
-                        me = me,
-                        partner = partner,
-                        lists = listOfNotNull(myState, partnerState),
-                        schedule = myProfile?.schedule ?: Schedule(),
-                        onSchedule = { repo.saveSchedule(me, it) },
-                        nameOf = nameOf,
-                        repo = repo,
-                    )
+                tabStates.SaveableStateProvider(tabs[selected].first) {
+                    when (tabs[selected].first) {
+                        TAB_ME -> ListScreen(me, myState, me, myProfile?.schedule, nameOf, repo, messages)
+                        TAB_PARTNER -> ListScreen(partner!!, partnerState, me, myProfile?.schedule, nameOf, repo, messages)
+                        TAB_TOP -> OverviewScreen(
+                            sections = listOfNotNull(
+                                OverviewSection(TAB_ME, myName, myColor, myState),
+                                partner?.let { OverviewSection(TAB_PARTNER, partnerName, partnerColor, partnerState) },
+                            ),
+                            onOpen = { tab = it },
+                        )
+                        else -> RemindersScreen(
+                            me = me,
+                            partner = partner,
+                            lists = listOfNotNull(myState, partnerState),
+                            schedule = myProfile?.schedule,
+                            onSchedule = { repo.saveSchedule(me, it) },
+                            nameOf = nameOf,
+                            repo = repo,
+                            messages = messages,
+                        )
+                    }
                 }
             }
         }
@@ -409,12 +428,12 @@ private fun SwipeBackground(direction: SwipeToDismissBoxValue) {
 }
 
 @Composable
-private fun BellButton(watching: Boolean, onToggle: () -> Unit) {
-    IconButton(onClick = onToggle) {
-        if (watching) {
-            Icon(Icons.Filled.Notifications, "Remove from my reminders", tint = MaterialTheme.colorScheme.primary)
+private fun BellButton(on: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        if (on) {
+            Icon(Icons.Filled.Notifications, "Change my reminder", tint = MaterialTheme.colorScheme.primary)
         } else {
-            Icon(Icons.Outlined.Notifications, "Include in my reminders")
+            Icon(Icons.Outlined.Notifications, "Remind me")
         }
     }
 }
@@ -424,9 +443,10 @@ private fun ListScreen(
     owner: String,
     state: ListState?,
     me: String,
+    schedule: Schedule?,
     nameOf: (String) -> String,
     repo: Repo,
-    snackbar: SnackbarHostState,
+    messages: Messages,
 ) {
     val scope = rememberCoroutineScope()
     val now = rememberNow()
@@ -439,22 +459,31 @@ private fun ListScreen(
     // Local copy so dragging feels instant; saved to Firestore when the drag ends.
     var ordered by remember(owner) { mutableStateOf(active) }
     var dragging by remember { mutableStateOf(false) }
-    LaunchedEffect(active) { if (!dragging) ordered = active }
+    var completingIds by remember { mutableStateOf(setOf<String>()) }
+    LaunchedEffect(active, completingIds) {
+        if (dragging) return@LaunchedEffect
+        // Items just ticked off stay in place a moment, so you see the strike-through.
+        val activeIds = active.map { it.id }.toSet()
+        val next = active.toMutableList()
+        ordered.forEachIndexed { i, item ->
+            if (item.id in completingIds && item.id !in activeIds) next.add(minOf(i, next.size), item)
+        }
+        ordered = next
+    }
 
     var showAway by rememberSaveable { mutableStateOf(false) }
     var showDone by rememberSaveable { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<Item?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var bellingId by rememberSaveable { mutableStateOf<String?>(null) }
     var puttingAway by remember { mutableStateOf<Item?>(null) }
-    var completingIds by remember { mutableStateOf(setOf<String>()) }
 
-    /** Ticks the box, lets the strike-through show for a moment, then moves it to Done. */
+    /** Saves right away (so leaving the screen can't lose it), then lets the strike-through show for a moment. */
     fun complete(item: Item) {
         if (item.id in completingIds) return
         completingIds = completingIds + item.id
+        repo.setDone(owner, item.id, true, me)
         scope.launch {
-            delay(450)
-            repo.setDone(owner, item.id, true, me)
-            delay(1000)
+            delay(600)
             completingIds = completingIds - item.id
         }
     }
@@ -467,17 +496,10 @@ private fun ListScreen(
 
     fun deleteWithUndo(item: Item) {
         repo.delete(owner, item.id, me)
-        scope.launch {
-            val result = snackbar.showSnackbar("Deleted \"${item.text}\"", actionLabel = "Undo")
-            if (result == SnackbarResult.ActionPerformed) repo.undelete(owner, item.id)
-        }
+        messages.deleted(item.text) { repo.undelete(owner, item.id) }
     }
 
-    fun toggleBell(item: Item) {
-        val watching = me !in item.watchers
-        repo.setWatching(owner, item.id, me, watching)
-        if (watching) scope.launch { snackbar.showSnackbar("Added to your reminders") }
-    }
+    fun belled(item: Item) = me in item.watchers || item.reminderFor(me, now) != null
 
     /** Who else has belled it, e.g. "In Monti's reminders". */
     fun othersWatching(item: Item): String? =
@@ -558,16 +580,17 @@ private fun ListScreen(
                         ) {
                             Checkbox(checked = completing, onCheckedChange = { complete(item) })
                             Column(
-                                Modifier.weight(1f).clickable { editing = item }.padding(vertical = 14.dp),
+                                Modifier.weight(1f).clickable { editingId = item.id }.padding(vertical = 14.dp),
                             ) {
                                 Text(
                                     item.text,
                                     style = MaterialTheme.typography.bodyLarge,
                                     textDecoration = if (completing) TextDecoration.LineThrough else null,
                                 )
+                                item.reminderFor(me, now)?.let { Subtle("Reminder ${formatDayTime(it)}") }
                                 othersWatching(item)?.let { Subtle(it) }
                             }
-                            BellButton(me in item.watchers) { toggleBell(item) }
+                            BellButton(belled(item)) { bellingId = item.id }
                             ItemMenu(
                                 onPutAway = { puttingAway = item },
                                 onDelete = { deleteWithUndo(item) },
@@ -613,7 +636,7 @@ private fun ListScreen(
                                 )
                             }
                             TextButton(onClick = { repo.bringBack(owner, item.id) }) { Text("Bring back") }
-                            BellButton(me in item.watchers) { toggleBell(item) }
+                            BellButton(belled(item)) { bellingId = item.id }
                             IconButton(onClick = { deleteWithUndo(item) }) { Icon(Icons.Default.Delete, "Delete") }
                         }
                     }
@@ -654,17 +677,20 @@ private fun ListScreen(
         item(key = "nav-space") { BottomBarSpacer() }
     }
 
-    editing?.let { item ->
-        EditDialog(item.text, onDismiss = { editing = null }) {
+    all.firstOrNull { it.id == editingId }?.let { item ->
+        EditDialog(item.text, onDismiss = { editingId = null }) {
             repo.setText(owner, item.id, it)
-            editing = null
+            editingId = null
         }
+    }
+    all.firstOrNull { it.id == bellingId }?.let { item ->
+        BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null })
     }
     puttingAway?.let { item ->
         PutAwayDialog(onDismiss = { puttingAway = null }) { until ->
             repo.putAway(owner, item.id, until, me)
             puttingAway = null
-            scope.launch { snackbar.showSnackbar("Put away until ${formatDay(until)}") }
+            messages.show("Put away until ${formatDay(until)}")
         }
     }
 }
@@ -813,19 +839,22 @@ private fun RemindersScreen(
     me: String,
     partner: String?,
     lists: List<ListState>,
-    schedule: Schedule,
+    schedule: Schedule?,
     onSchedule: (Schedule) -> Unit,
     nameOf: (String) -> String,
     repo: Repo,
+    messages: Messages,
 ) {
     val now = rememberNow()
+    var bellingId by rememberSaveable { mutableStateOf<String?>(null) }
     val all = lists.flatMap { it.items }
     val listsByOwner = all.groupBy { it.owner }
-    val mine = all.filter { me in it.watchers }
+    val mine = all.filter { me in it.watchers || it.reminderFor(me, now) != null }
+        .sortedBy { it.reminderFor(me, now) ?: Long.MAX_VALUE }
     val theirs = partner?.let { p -> all.filter { p in it.watchers } }.orEmpty()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
-        item(key = "schedule") { ScheduleCard(schedule, onSchedule) }
+        item(key = "schedule") { ScheduleCard(schedule ?: Schedule(), onSchedule) }
         item(key = "mine-header") {
             Text(
                 "Your reminders",
@@ -835,7 +864,7 @@ private fun RemindersScreen(
         }
         if (mine.isEmpty()) {
             item(key = "mine-empty") {
-                Subtle("Tap the bell on any item, on either list, to include it in your reminders.")
+                Subtle("Tap the bell on any item, on either list, and pick when to be reminded.")
             }
         }
         items(mine, key = { "mine-" + it.owner + it.id }) { item ->
@@ -845,9 +874,13 @@ private fun RemindersScreen(
                         item.text,
                         textDecoration = if (item.deleted || item.done) TextDecoration.LineThrough else null,
                     )
+                    item.reminderFor(me, now)?.let { Subtle("Reminder ${formatDayTime(it)}") }
                     Subtle(statusLine(item, now, me, nameOf, positionOf(item, listsByOwner[item.owner].orEmpty(), now)))
                 }
-                BellButton(true) { repo.setWatching(item.owner, item.id, me, false) }
+                BellButton(true) {
+                    if (item.done || item.deleted) repo.setWatching(item.owner, item.id, me, false)
+                    else bellingId = item.id
+                }
             }
         }
         if (partner != null && theirs.isNotEmpty()) {
@@ -867,6 +900,10 @@ private fun RemindersScreen(
         }
         item(key = "nav-space") { BottomBarSpacer() }
     }
+
+    all.firstOrNull { it.id == bellingId }?.let { item ->
+        BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null })
+    }
 }
 
 @Composable
@@ -878,10 +915,25 @@ private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
     val timeText = time.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
     val weekdays = java.time.DayOfWeek.entries
 
+    // Checked again on every return to the app, e.g. from the phone's settings.
+    var notificationsOn by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        notificationsOn = Notify.allowed(context)
+        onPauseOrDispose {}
+    }
+
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
-            Text("Reminder schedule", style = MaterialTheme.typography.titleMedium)
-            Subtle("A check-in about one of the items you belled. They take turns, so each one comes up.")
+            if (!notificationsOn) {
+                Text(
+                    "Notifications are blocked on this phone, so no reminder can reach you.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onClick = { Notify.openSettings(context) }) { Text("Turn on notifications") }
+            }
+            Text("Regular check-in", style = MaterialTheme.typography.titleMedium)
+            Subtle("A notification about one of the items in your check-in. They take turns, so each one comes up.")
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Repeat.entries.forEach { r ->
                     FilterChip(
@@ -933,7 +985,7 @@ private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
                 schedule.nextAfter(java.time.ZonedDateTime.now())?.let { next ->
                     Subtle("Next: ${formatDay(Date.from(next.toInstant()))} at $timeText")
                 }
-                TextButton(onClick = { DigestPreview.sendNow(context) }) { Text("Send me one now") }
+                TextButton(enabled = notificationsOn, onClick = { DigestPreview.sendNow(context) }) { Text("Send me one now") }
             }
         }
     }
@@ -1015,7 +1067,7 @@ private fun SectionHeader(title: String, expanded: Boolean, onToggle: () -> Unit
 
 @Composable
 private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var text by remember { mutableStateOf(initial) }
+    var text by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit") },

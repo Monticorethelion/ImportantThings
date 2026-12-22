@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -18,7 +19,7 @@ object Updater {
 
     data class Release(val version: String, val apkUrl: String, val notes: String)
 
-    /** The latest release, if it is newer than [current]. */
+    /** The latest release, if it is newer than [current]. Throws if it couldn't check. */
     suspend fun newerRelease(current: String): Release? = withContext(Dispatchers.IO) {
         val conn = URL("https://api.github.com/repos/$REPO/releases/latest")
             .openConnection() as HttpURLConnection
@@ -26,7 +27,7 @@ object Updater {
         conn.connectTimeout = 10_000
         conn.readTimeout = 10_000
         try {
-            if (conn.responseCode != 200) return@withContext null
+            if (conn.responseCode != 200) throw IOException("GitHub answered ${conn.responseCode}")
             val json = JSONObject(conn.inputStream.bufferedReader().readText())
             val version = json.getString("tag_name").removePrefix("v")
             val assets = json.getJSONArray("assets")

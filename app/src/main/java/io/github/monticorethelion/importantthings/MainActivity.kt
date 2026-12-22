@@ -57,7 +57,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Notify.createChannels(this)
-        requestedTab = intent?.getStringExtra(EXTRA_TAB)
+        // Only on a fresh start: after a rotation the old tap has been handled already.
+        if (savedInstanceState == null) requestedTab = intent?.getStringExtra(EXTRA_TAB)
         setContent {
             AppTheme {
                 Surface(Modifier.fillMaxSize()) { App() }
@@ -102,7 +103,7 @@ fun App() {
         Access.Checking -> CenteredColumn { CircularProgressIndicator() }
         Access.Denied -> NotAllowedScreen(email, signOut)
         is Access.Error -> CenteredColumn {
-            Text("Couldn't connect: ${a.message}", textAlign = TextAlign.Center)
+            Text("Can't load your lists: ${a.message}", textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
             OutlinedButton(onClick = signOut) { Text("Sign out") }
         }
@@ -189,6 +190,7 @@ private suspend fun signInWithGoogle(context: Context): String? = try {
 
 private suspend fun signOut(context: Context) {
     Firebase.auth.signOut()
+    Alarms.clearAll(context)
     runCatching { ListsWidget.clear(context) }
     runCatching { CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest()) }
 }

@@ -3,6 +3,7 @@ package io.github.monticorethelion.importantthings
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -32,13 +33,19 @@ data class Item(
     val deleted: Boolean,
     val deletedAt: Timestamp?,
     val deletedBy: String?,
-    /** People who included this item in their reminders. */
+    /** People who included this item in their regular check-in. */
     val watchers: List<String>,
+    /** One-time reminders: email -> when that person's own phone should ring. */
+    val remindAt: Map<String, Timestamp> = emptyMap(),
 ) {
     fun isPutAway(now: Long): Boolean =
         !deleted && !done && (putAwayUntil?.toDate()?.time ?: 0L) > now
 
     fun isActive(now: Long): Boolean = !deleted && !done && !isPutAway(now)
+
+    /** When [who]'s one-time reminder rings, or null if there is none still to come. */
+    fun reminderFor(who: String, now: Long): Long? =
+        remindAt[who]?.toDate()?.time?.takeIf { it > now && !done && !deleted }
 }
 
 private fun DocumentSnapshot.toItem(owner: String) = Item(
@@ -58,6 +65,9 @@ private fun DocumentSnapshot.toItem(owner: String) = Item(
     deletedAt = getTimestamp("deletedAt"),
     deletedBy = getString("deletedBy"),
     watchers = (get("watchers") as? List<*>).orEmpty().filterIsInstance<String>(),
+    remindAt = (get("remindAt") as? Map<*, *>).orEmpty().entries.mapNotNull { (who, at) ->
+        if (who is String && at is Timestamp) who to at else null
+    }.toMap(),
 )
 
 /** Includes deleted items: the UI hides them, reminders still report on them. */
@@ -110,6 +120,12 @@ private val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
 
 fun formatDay(date: Date): String = date.toInstant().atZone(ZoneId.systemDefault()).format(dayFormat)
 
+private val timeFormat = DateTimeFormatter.ofPattern("h:mm a")
+
+/** e.g. "Thu, Dec 24 at 2:00 PM". */
+fun formatDayTime(at: Long): String =
+    formatDay(Date(at)) + " at " + Date(at).toInstant().atZone(ZoneId.systemDefault()).format(timeFormat)
+
 fun formatDay(ts: Timestamp?): String = ts?.let { formatDay(it.toDate()) } ?: "recently"
 
 /**
@@ -145,7 +161,8 @@ fun positionOf(item: Item, list: List<Item>, now: Long): Int? =
  *   users/{email}                 { name, email, schedule, color }
  *   lists/{ownerEmail}/items/{id} { text, order, createdAt, createdBy, done, doneAt, doneBy,
  *                                   putAwayUntil, putAwayAt, putAwayBy,
- *                                   deleted, deletedAt, deletedBy, watchers[] }
+ *                                   deleted, deletedAt, deletedBy, watchers[],
+ *                                   remindAt{email: time} }
  *
  * Deleting only marks an item deleted, so reminders can still say what happened.
  * Writes don't need awaiting: Firestore applies them locally at once and syncs
@@ -184,7 +201,15 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
                 err != null -> trySend(Access.Error(err.message ?: "Couldn't check access"))
                 snap != null -> {
                     val emails = snap.documents.map { it.id.lowercase() }
-                    trySend(if (me in emails) Access.Granted(emails) else Access.Denied)
+                    trySend(
+                        when {
+                            me in emails -> Access.Granted(emails)
+                            // Nothing saved on this phone yet and no connection: we don't know.
+                            snap.metadata.isFromCache ->
+                                Access.Error("you're offline. Your lists will load once you're connected.")
+                            else -> Access.Denied
+                        }
+                    )
                 }
             }
         }
@@ -199,7 +224,8 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
 
     fun profileFlow(email: String): Flow<Profile> = callbackFlow {
         val reg = db.collection("users").document(email).addSnapshotListener { snap, _ ->
-            trySend(snap?.toProfile() ?: Profile(null, Schedule()))
+            // On an error keep what we had: a made-up profile would switch the schedule off.
+            if (snap != null) trySend(snap.toProfile())
         }
         awaitClose { reg.remove() }
     }
@@ -280,6 +306,12 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
             "watchers",
             if (watching) FieldValue.arrayUnion(me) else FieldValue.arrayRemove(me),
         )
+    }
+
+    /** Sets (or with null, cancels) [me]'s one-time reminder about an item. */
+    fun setReminder(owner: String, id: String, me: String, at: Date?) {
+        // FieldPath, because emails contain dots.
+        item(owner, id).update(FieldPath.of("remindAt", me), at?.let { Timestamp(it) } ?: FieldValue.delete())
     }
 
     /** Saves a new priority order: first id = top of the list. */

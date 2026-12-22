@@ -1,6 +1,6 @@
 # Design
 
-How the app works today (v1.4.0). History lives in [DECISIONS](DECISIONS.md).
+How the app works today (v1.5.0). History lives in [DECISIONS](DECISIONS.md).
 
 ## Platform
 
@@ -24,7 +24,7 @@ list to find the other person's tab.
   repeat, time, weekday, day of month). You can only write your own.
 - `lists/{ownerEmail}/items/{id}`: `text`, `order`, who and when for created,
   done, put away (with `putAwayUntil`) and deleted, plus `watchers` (who has
-  belled it). Deleted items are kept, flagged `deleted`, so reminders can
+  it in their check-in) and `remindAt` (each person's own one-time reminder). Deleted items are kept, flagged `deleted`, so reminders can
   report on them.
 - Both people can read and write both lists.
 
@@ -32,7 +32,7 @@ list to find the other person's tab.
 
 Tabs: **your list**, **the other person's list**, **Top** (the first 5 active
 items of each list, plus how many are put away) and **Reminders** (the items
-you've belled and what has happened to them).
+you've belled, when they'll ring and what has happened to them).
 
 On a list you can:
 
@@ -40,10 +40,12 @@ On a list you can:
 - Reorder by priority by dragging the handle.
 - Check an item off, edit it (tap the text), or use the menu to **Put away…**
   until a date or **Delete**. Put-away items show "Bring back".
-- Tap the **bell** to include the item in your reminders.
+- Tap the **bell** and choose when to be reminded: in an hour, this evening,
+  tomorrow morning, a date and time you pick, or your regular check-in. If the
+  check-in is off, it asks for a daily time first.
 
 A **"What's changed"** card shows what the *other* person did since you last
-tapped "Got it": added, completed, put away or deleted items, and put-away
+tapped "Got it" (up to the newest change shown): added, completed, put away or deleted items, and put-away
 items that came back. Your own changes are left out.
 
 The menu has Settings, Check for updates, Sign out and the version number.
@@ -62,12 +64,17 @@ The menu has Settings, Check for updates, Sign out and the version number.
 - **Put-away items coming back**: when a put-away date passes, the list
   owner's phone notifies them. If one person puts away an item on the other's
   list, the owner's phone schedules it the next time it opens the app.
+- **One-time reminders**: ring at the time picked with the bell, only on the
+  phone of the person who set them. The item stays on the list. Finishing or
+  deleting it cancels the reminder; if the other person does that, your phone
+  notices at its next sync (about every half hour, or when you open the app).
 - **Check-in**: on your reminder schedule you get one notification about one
   belled item, rotating so the least recently shown comes up next ("How's X
   going?" for your items, "Ask <name> about X" for theirs). Completed or deleted items get one last
   mention, then drop out.
-- Both use exact alarms (AlarmManager) and high-importance channels so they
-  pop up. Alarms are restored after a reboot.
+- All use exact alarms (AlarmManager) and high-importance channels so they
+  pop up. Alarms are restored after a reboot and
+  cleared on sign-out. If notifications are blocked, the app says so.
 
 ## Widget
 
