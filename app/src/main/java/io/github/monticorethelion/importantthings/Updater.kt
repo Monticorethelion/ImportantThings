@@ -8,6 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.withResumed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -119,7 +121,11 @@ object Updater {
  * One update being downloaded and installed. It belongs to the main screen, so
  * opening Settings doesn't stop the download.
  */
-class UpdateInstall(private val context: Context, private val scope: CoroutineScope) {
+class UpdateInstall(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val lifecycle: Lifecycle,
+) {
     /** What to tell the user, or null if there's nothing to say yet. */
     var status by mutableStateOf<String?>(null)
         private set
@@ -131,6 +137,9 @@ class UpdateInstall(private val context: Context, private val scope: CoroutineSc
         private set
 
     private var askedPermission = false
+
+    /** The last finished download and its address, so another tap on Update doesn't fetch it again. */
+    private var downloaded: Pair<String, File>? = null
 
     /** Goes on where [start] stopped to ask for permission, if it was given. */
     fun resume(release: Updater.Release) {
@@ -150,11 +159,17 @@ class UpdateInstall(private val context: Context, private val scope: CoroutineSc
         status = "Downloading…"
         scope.launch {
             try {
-                val apk = Updater.download(context, release.apkUrl) {
-                    progress = it / 100f
-                    status = "Downloading $it%"
+                var apk = downloaded?.takeIf { (url, file) -> url == release.apkUrl && file.exists() }?.second
+                if (apk == null) {
+                    downloaded = null // the new download overwrites that file
+                    apk = Updater.download(context, release.apkUrl) {
+                        progress = it / 100f
+                        status = "Downloading $it%"
+                    }
+                    downloaded = release.apkUrl to apk
                 }
-                Updater.install(context, apk)
+                // Android blocks the installer while another app is in front, so wait until you're back.
+                lifecycle.withResumed { Updater.install(context, apk) }
                 status = null
             } catch (e: CancellationException) {
                 throw e

@@ -133,6 +133,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -239,7 +240,8 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
 
     var checkUpdates by remember { mutableLongStateOf(0L) }
     var update by remember { mutableStateOf<Updater.Release?>(null) }
-    val install = remember { UpdateInstall(context, scope) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val install = remember { UpdateInstall(context, scope, lifecycle) }
     LaunchedEffect(checkUpdates) {
         if (checkUpdates > 0) messages.show("Checking for updates…")
         val result = runCatching { Updater.newerRelease(BuildConfig.VERSION_NAME) }
