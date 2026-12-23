@@ -1001,17 +1001,19 @@ private fun AddRow(onAdd: (String) -> Unit) {
 @Composable
 private fun ItemMenu(position: Int, count: Int, onMove: (Int) -> Unit, onPutAway: () -> Unit, onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
-    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-        if (position > 0) {
-            DropdownMenuItem(text = { Text("Move to top") }, onClick = { open = false; onMove(0) })
-            DropdownMenuItem(text = { Text("Move up") }, onClick = { open = false; onMove(position - 1) })
+    Box { // so the menu opens at the button, not at the start of the row
+        IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (position > 0) {
+                DropdownMenuItem(text = { Text("Move to top") }, onClick = { open = false; onMove(0) })
+                DropdownMenuItem(text = { Text("Move up") }, onClick = { open = false; onMove(position - 1) })
+            }
+            if (position < count - 1) {
+                DropdownMenuItem(text = { Text("Move down") }, onClick = { open = false; onMove(position + 1) })
+            }
+            DropdownMenuItem(text = { Text("Put away…") }, onClick = { open = false; onPutAway() })
+            DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
         }
-        if (position < count - 1) {
-            DropdownMenuItem(text = { Text("Move down") }, onClick = { open = false; onMove(position + 1) })
-        }
-        DropdownMenuItem(text = { Text("Put away…") }, onClick = { open = false; onPutAway() })
-        DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
     }
 }
 
