@@ -603,7 +603,7 @@ private fun ListScreen(
                 LoadError("Couldn't load this list. ${state.error}", onRetry, Modifier.padding(MARGIN))
             }
         }
-        if (ordered.isEmpty() && state.offline) {
+        if (state.items.isEmpty() && state.offline) {
             // The copy on this phone is empty, which doesn't mean the list is.
             item(key = "empty") {
                 Subtle(if (offline) "Nothing saved on this phone yet. Connect to see this list." else "Loading…", Modifier.padding(MARGIN))
@@ -841,7 +841,7 @@ private fun OverviewScreen(
                             "Couldn't load this list. Tap to open it and try again.",
                             color = MaterialTheme.colorScheme.error,
                         )
-                        else if (active.isEmpty()) Subtle(if (!section.state.offline) "All clear!" else if (offline) "Nothing saved on this phone yet" else "Loading…")
+                        else if (active.isEmpty()) Subtle(if (!section.state.offline || section.state.items.isNotEmpty()) "All clear!" else if (offline) "Nothing saved on this phone yet" else "Loading…")
                         active.take(5).forEachIndexed { i, item ->
                             Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
