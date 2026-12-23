@@ -5,6 +5,7 @@ package io.github.monticorethelion.importantthings
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -93,6 +94,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -153,8 +155,8 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     val partnerColor = partnerProfile?.color
 
     // A tap on a notification or a widget list opens its tab, also if Settings was open.
-    LaunchedEffect(activity?.requestedTab) {
-        activity?.let { a -> a.requestedTab?.let { tab = it; showSettings = false; a.requestedTab = null } }
+    LaunchedEffect(activity?.requestedTab, activity?.editing) {
+        activity?.takeIf { !it.editing }?.let { a -> a.requestedTab?.let { tab = it; showSettings = false; a.requestedTab = null } }
     }
 
     // Save my display name so the other phone can label my tab.
@@ -1025,6 +1027,11 @@ private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+    val activity = LocalActivity.current as? MainActivity
+    DisposableEffect(activity) {
+        activity?.editing = true
+        onDispose { activity?.editing = false }
+    }
 }
 
 /** Put-away times are 9 AM local on the chosen day. */
