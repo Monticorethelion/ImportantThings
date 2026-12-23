@@ -64,7 +64,7 @@ The menu has Settings, Check for updates, Sign out and the version number.
   list, the owner's phone schedules it the next time it opens the app.
 - **Check-in**: on your reminder schedule you get one notification about one
   belled item, rotating so the least recently shown comes up next ("How's X
-  going?" for your items, "Ask <name> about X" for theirs). Completed or deleted items get one last
+  going?" for your items, "Ask <name> about X" for theirs). It rings at the chosen hour in the phone's current time zone. Completed or deleted items get one last
   mention, then drop out.
 - Both use exact alarms (AlarmManager) and high-importance channels so they
   pop up. Alarms are restored after a reboot.

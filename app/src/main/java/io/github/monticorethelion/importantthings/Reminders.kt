@@ -30,6 +30,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import java.time.Instant
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZonedDateTime
@@ -147,6 +148,12 @@ class BootReceiver : BroadcastReceiver() {
                 Alarms.restore(context)
                 RefreshWorker.runOnce(context)
             }
+            Intent.ACTION_TIMEZONE_CHANGED -> Digest.zoneChanged(context)
+            Intent.ACTION_TIME_CHANGED -> {
+                // Alarms follow the clock by themselves, but WorkManager would wait for the time it saved.
+                WorkManager.getInstance(context).cancelUniqueWork("refresh")
+                RefreshWorker.start(context)
+            }
         }
     }
 }
@@ -245,7 +252,8 @@ fun Schedule.nextAfter(now: ZonedDateTime): ZonedDateTime? {
  * items you belled (on either list), taking turns between them.
  *
  * Prefs: "at" = when the alarm is set for, "schedule" = the schedule, so the
- * next one can be set the moment one goes off, even offline or after a reboot.
+ * next one can be set the moment one goes off, even offline or after a reboot,
+ * "rang" = the day the last one was for.
  */
 object Digest {
     private const val PREFS = "digest"
@@ -262,6 +270,16 @@ object Digest {
         )
     }
 
+    /**
+     * The next time to ring after [now], but never a second one for the same day:
+     * flying west or setting the clock back brings that time round again.
+     */
+    private fun next(context: Context, schedule: Schedule, now: ZonedDateTime): Long? {
+        val next = schedule.nextAfter(now) ?: return null
+        val again = next.toLocalDate().toEpochDay() == prefs(context).getLong("rang", -1L)
+        return (if (again) schedule.nextAfter(next) else next)?.toInstant()?.toEpochMilli()
+    }
+
     /** Makes the alarm match [schedule]. Never drops a reminder that is due. */
     fun sync(context: Context, schedule: Schedule) {
         Alarms.migrate(context)
@@ -269,13 +287,19 @@ object Digest {
         val now = System.currentTimeMillis()
         val at = prefs.getLong("at", 0L)
         val changed = prefs.getString("schedule", null) != schedule.encode()
-        prefs.edit { putString("schedule", schedule.encode()) }
+        // A day that is still far off only rang because the clock was ahead, so it gets its check-in after all.
+        // Within 12 hours it did ring: the clock or the zone just went back past midnight.
+        val clockWasAhead = prefs.getLong("rang", -1L) > ZonedDateTime.now().plusHours(12).toLocalDate().toEpochDay()
+        prefs.edit {
+            putString("schedule", schedule.encode())
+            if (changed || clockWasAhead) remove("rang")
+        }
         if (at in 1..now && !changed) {
             // It was due but hasn't gone off (or went off while we weren't looking).
             fire(context)
             return
         }
-        val next = schedule.nextAfter(ZonedDateTime.now())?.toInstant()?.toEpochMilli()
+        val next = next(context, schedule, ZonedDateTime.now())
         if (next == null) {
             Alarms.cancel(context, pending(context))
             prefs.edit { remove("at") }
@@ -286,11 +310,22 @@ object Digest {
         prefs.edit { putLong("at", next) }
     }
 
+    /** The alarm is a moment, so in another time zone it has to move to the same hour there. */
+    fun zoneChanged(context: Context) {
+        val prefs = prefs(context)
+        val schedule = decode(prefs.getString("schedule", null)) ?: return
+        // If it's already due, it is on its way, and syncing would send it twice.
+        if (prefs.getLong("at", 0L) > System.currentTimeMillis()) sync(context, schedule)
+    }
+
     /** The alarm went off: send the reminder and set the next alarm. */
     fun fire(context: Context) {
         val prefs = prefs(context)
         val schedule = decode(prefs.getString("schedule", null))
-        val next = schedule?.nextAfter(ZonedDateTime.now().plusMinutes(1))?.toInstant()?.toEpochMilli()
+        val now = ZonedDateTime.now()
+        val due = minOf(Instant.ofEpochMilli(prefs.getLong("at", 0L)), now.toInstant())
+        prefs.edit { putLong("rang", due.atZone(now.zone).toLocalDate().toEpochDay()) }
+        val next = schedule?.let { next(context, it, now.plusMinutes(1)) }
         if (next != null) {
             Alarms.set(context, next, pending(context))
             prefs.edit { putLong("at", next) }
