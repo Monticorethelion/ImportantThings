@@ -111,6 +111,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withResumed
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -325,6 +326,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
 @Composable
 private fun UpdateBanner(release: Updater.Release) {
     val context = LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
     Card(
@@ -349,7 +351,8 @@ private fun UpdateBanner(release: Updater.Release) {
                         try {
                             val apk = Updater.download(context, release.apkUrl) { status = "Downloading $it%" }
                             status = "Opening installer…"
-                            Updater.install(context, apk)
+                            // Android silently blocks the installer while another app is in front.
+                            lifecycle.withResumed { Updater.install(context, apk) }
                             status = null
                         } catch (e: Exception) {
                             status = "Download failed: ${e.message}"

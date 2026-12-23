@@ -81,6 +81,8 @@ first; "As many as fit" lists share the rest.
 - On launch (or "Check for updates") the app checks this repo's latest GitHub
   Release. If it is newer, it shows "Update available"; tapping **Update**
   downloads the APK and opens Android's installer.
+- If you leave the app during the download, the installer opens when you come
+  back.
 - Releasing: bump `appVersion` in `app/build.gradle.kts` and merge to `main`.
   The **Release** workflow builds a signed APK and publishes `v<version>`.
 - Every pull request runs the **Build** workflow, which uploads a test APK.
