@@ -36,6 +36,8 @@ you've belled and what has happened to them).
 
 On a list you can:
 
+- Swipe an item right to finish it, or left to put it away. A tip under the list
+  says so until you've swiped or tapped "Got it".
 - Add an item ("Add something important…").
 - Reorder by priority by dragging the handle.
 - Check an item off, edit it (tap the text), or use the menu to **Put away…**

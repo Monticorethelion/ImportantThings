@@ -441,6 +441,13 @@ private fun ListScreen(
     var dragging by remember { mutableStateOf(false) }
     LaunchedEffect(active) { if (!dragging) ordered = active }
 
+    val context = LocalContext.current
+    var swipeTip by remember { mutableStateOf(LookPrefs.swipeTip(context)) }
+    fun hideSwipeTip() {
+        if (swipeTip) LookPrefs.hideSwipeTip(context)
+        swipeTip = false
+    }
+
     var showAway by rememberSaveable { mutableStateOf(false) }
     var showDone by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Item?>(null) }
@@ -529,6 +536,7 @@ private fun ListScreen(
                 val completing = item.id in completingIds
                 val swipe = rememberSwipeToDismissBoxState(
                     confirmValueChange = { value ->
+                        if (value != SwipeToDismissBoxValue.Settled) hideSwipeTip()
                         when (value) {
                             SwipeToDismissBoxValue.StartToEnd -> complete(item)
                             SwipeToDismissBoxValue.EndToStart -> puttingAway = item
@@ -586,6 +594,15 @@ private fun ListScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        if (swipeTip && ordered.isNotEmpty()) {
+            item(key = "swipe-tip") {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Subtle("Tip: swipe an item right to finish it, or left to put it away.") }
+                    TextButton(onClick = { hideSwipeTip() }) { Text("Got it") }
                 }
             }
         }
