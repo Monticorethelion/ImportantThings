@@ -283,6 +283,7 @@ object ListsWidget {
 
     /** Saves the latest lists and redraws the widgets. */
     suspend fun update(context: Context, sections: List<WidgetSection>) {
+        RefreshWorker.changes++
         val json = JSONArray()
         sections.forEach { s ->
             json.put(
@@ -298,6 +299,7 @@ object ListsWidget {
 
     /** Clears the widget data, e.g. after signing out (settings are kept). */
     suspend fun clear(context: Context) {
+        RefreshWorker.changes++
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove("data") }
         redrawAll(context)
     }

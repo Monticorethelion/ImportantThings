@@ -34,6 +34,8 @@ import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object Notify {
     // High-importance channels, so the notification pops up on screen instead of
@@ -92,6 +94,7 @@ object Alarms {
         )
 
     fun set(context: Context, at: Long, pending: PendingIntent) {
+        RefreshWorker.changes++
         val am = context.getSystemService(AlarmManager::class.java)
         if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
@@ -101,6 +104,7 @@ object Alarms {
     }
 
     fun cancel(context: Context, pending: PendingIntent) {
+        RefreshWorker.changes++
         context.getSystemService(AlarmManager::class.java).cancel(pending)
         pending.cancel()
     }
@@ -366,8 +370,12 @@ class DigestWorker(context: Context, params: WorkerParameters) : CoroutineWorker
  * other phone are picked up without opening the app.
  */
 class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
+    // On the main thread, like the app's own syncs, so none can slip in between a check of [changes] and what follows it.
+    override suspend fun doWork(): Result = withContext(Dispatchers.Main) { refresh() }
+
+    private suspend fun refresh(): Result {
         val ctx = applicationContext
+        var seen = changes
         val me = Firebase.auth.currentUser?.email?.lowercase() ?: return Result.success()
         val repo = Repo()
         return try {
@@ -376,8 +384,10 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val partner = allowed.firstOrNull { it != me }
             val mine = repo.getItems(me)
             val myProfile = repo.getProfile(me)
+            if (changes != seen) return Result.retry()
             PutAwayAlerts.sync(ctx, mine)
             Digest.sync(ctx, myProfile.schedule)
+            seen = changes
             val sections = buildList {
                 add(WidgetSection(LIST_ME, myProfile.name ?: me.substringBefore("@"), myProfile.color, mine))
                 if (partner != null) {
@@ -385,6 +395,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     add(WidgetSection(LIST_PARTNER, p.name ?: partner.substringBefore("@"), p.color, repo.getItems(partner)))
                 }
             }
+            if (changes != seen) return Result.retry()
             ListsWidget.update(ctx, sections)
             Result.success()
         } catch (e: Exception) {
@@ -393,6 +404,13 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     }
 
     companion object {
+        /**
+         * Goes up whenever an alarm or the widget is set or cleared. If it moved while a refresh
+         * was reading, what was read may be older than what's set, so the refresh starts over.
+         * Main thread only.
+         */
+        var changes = 0
+
         fun start(context: Context) {
             val request = PeriodicWorkRequestBuilder<RefreshWorker>(30, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
