@@ -6,10 +6,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -126,7 +124,7 @@ private fun SignInScreen() {
     var error by remember { mutableStateOf<String?>(null) }
 
     CenteredColumn {
-        Image(painterResource(R.drawable.illustration_empty), null, Modifier.size(200.dp, 175.dp))
+        Illustration(Modifier.size(200.dp, 175.dp))
         Spacer(Modifier.height(16.dp))
         Text("Important Things", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(8.dp))

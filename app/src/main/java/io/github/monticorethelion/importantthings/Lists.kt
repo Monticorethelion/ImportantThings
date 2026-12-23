@@ -7,7 +7,6 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -39,7 +38,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -530,7 +528,7 @@ private fun ListScreen(
                     Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Image(painterResource(R.drawable.illustration_empty), null, Modifier.size(180.dp, 158.dp))
+                    Illustration(Modifier.size(180.dp, 158.dp))
                     Spacer(Modifier.height(12.dp))
                     Text("All clear!", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
                     Subtle("Add something above, or enjoy the calm.")

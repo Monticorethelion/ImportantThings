@@ -256,7 +256,7 @@ private fun ListSettingsCard(
     var menu by remember { mutableStateOf(false) }
     Card(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        colors = CardDefaults.cardColors(containerColor = activeCardColor()),
     ) {
         Row(Modifier.padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column {

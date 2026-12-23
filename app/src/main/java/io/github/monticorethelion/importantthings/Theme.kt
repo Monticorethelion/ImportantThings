@@ -1,5 +1,6 @@
 package io.github.monticorethelion.importantthings
 
+import android.app.UiModeManager
 import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -81,11 +82,25 @@ object LookPrefs {
         wallpaperColors = p.getBoolean("wallpaper", false)
         widgetStyle = widgetStyle(context)
         ready = true
+        tellAndroid(context)
+    }
+
+    /** So the launch screen, drawn before the app runs, already has the chosen theme (Android 12 and later). */
+    private fun tellAndroid(context: Context) {
+        if (Build.VERSION.SDK_INT < 31) return
+        context.getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (themeMode) {
+                ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+                ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+            }
+        )
     }
 
     fun setThemeMode(context: Context, mode: ThemeMode) {
         themeMode = mode
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("mode", mode.name).apply()
+        tellAndroid(context)
     }
 
     fun setWallpaperColors(context: Context, on: Boolean) {
@@ -150,6 +165,14 @@ private val LightPalette = lightColorScheme(
     surfaceContainer = Color(0xFFFFFDFB),
     surfaceContainerHigh = Color(0xFFF8EEEC),
     surfaceContainerHighest = Color(0xFFF2E6E6),
+    // The clock's AM/PM switch uses these; Material's own would be a stray pink.
+    tertiary = Color(0xFF7A4FD6),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFEDE3FF),
+    onTertiaryContainer = Color(0xFF2A1260),
+    inverseSurface = Color(0xFF33272B),
+    inverseOnSurface = Color(0xFFF9EEF0),
+    inversePrimary = Color(0xFFC9B3FF),
     outline = Color(0xFF8A747B),
     outlineVariant = Color(0xFFEBDCDF),
 )
@@ -171,6 +194,13 @@ private val DarkPalette = darkColorScheme(
     surfaceContainer = Color(0xFF241D27),
     surfaceContainerHigh = Color(0xFF2E2631),
     surfaceContainerHighest = Color(0xFF39303C),
+    tertiary = Color(0xFFC9B3FF),
+    onTertiary = Color(0xFF2A1260),
+    tertiaryContainer = Color(0xFF41307A),
+    onTertiaryContainer = Color(0xFFEDE3FF),
+    inverseSurface = Color(0xFFF1E4EA),
+    inverseOnSurface = Color(0xFF33272B),
+    inversePrimary = Color(0xFF6A4BC4),
     outline = Color(0xFF9A8A96),
     outlineVariant = Color(0xFF433842),
 )
@@ -228,6 +258,11 @@ private fun ColorScheme.withAccent(accent: AccentColor, dark: Boolean): ColorSch
         onPrimaryContainer = onSurface,
         secondaryContainer = lerp(surface, accent.main, if (dark) 0.22f else 0.14f),
         onSecondaryContainer = onSurface,
+        tertiary = strong,
+        onTertiary = onStrong,
+        tertiaryContainer = lerp(surface, accent.main, if (dark) 0.35f else 0.28f),
+        onTertiaryContainer = onSurface,
+        inversePrimary = if (dark) lerp(accent.deep, Color.Black, 0.1f) else lerp(accent.main, Color.White, 0.25f), // "Undo"
         surfaceTint = accent.main,
     )
 }
