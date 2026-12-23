@@ -102,6 +102,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -113,6 +114,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
@@ -541,7 +543,13 @@ private fun ListScreen(
         val index = if (row >= 0) 1 + row else if (awayRow >= 0) 2 + maxOf(ordered.size, 1) + awayRow else -1
         if (index >= 0) {
             pointedOut = target
+            // Put-away rows are only there after the list has opened them.
+            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > index }
             listState.scrollToItem(index - 1) // with the row above it still in view
+            // Unless there's no room for both, e.g. with the phone on its side.
+            val view = listState.layoutInfo
+            val shown = view.visibleItemsInfo.any { it.index == index && it.offset + it.size <= view.viewportEndOffset }
+            if (!shown) listState.scrollToItem(index)
         }
         onTargetShown()
     }
