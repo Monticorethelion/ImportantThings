@@ -146,6 +146,13 @@ class UpdateInstall(
         if (askedPermission && Updater.canInstall(context)) start(release)
     }
 
+    /** The card that asked for permission is gone, so a later one starts with a tap on Update again. */
+    fun forgetRequest() {
+        if (!askedPermission) return
+        askedPermission = false
+        status = null
+    }
+
     fun start(release: Updater.Release) {
         if (busy) return
         askedPermission = !Updater.canInstall(context)

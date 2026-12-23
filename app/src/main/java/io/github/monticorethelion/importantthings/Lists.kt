@@ -106,6 +106,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -393,6 +394,7 @@ private fun UpdateBanner(release: Updater.Release, install: UpdateInstall, compa
         install.resume(release)
         onPauseOrDispose {}
     }
+    DisposableEffect(install) { onDispose { install.forgetRequest() } }
     Card(
         Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 8.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
