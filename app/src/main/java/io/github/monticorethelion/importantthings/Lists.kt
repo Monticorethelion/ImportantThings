@@ -1209,8 +1209,9 @@ private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
     }
+    val text = field.text
     val focus = remember { FocusRequester() }
-    val save = { if (field.text.isNotBlank()) onSave(field.text.trim().replace(Regex("\\s*\\n\\s*"), " ")) }
+    val save = { if (text.isNotBlank()) onSave(text.trim().replace(Regex("\\s*\\n\\s*"), " ")) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit") },
@@ -1226,7 +1227,7 @@ private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
             LaunchedEffect(Unit) { focus.requestFocus() }
         },
         confirmButton = {
-            TextButton(enabled = field.text.isNotBlank(), onClick = { save() }) { Text("Save") }
+            TextButton(enabled = text.isNotBlank(), onClick = { save() }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
