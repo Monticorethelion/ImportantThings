@@ -278,6 +278,10 @@ class QuickViewWidgetReceiver : GlanceAppWidgetReceiver() {
 /** Widget data and per-widget settings. */
 object ListsWidget {
     private const val PREFS = "widget"
+
+    /** Saved, but its redraw hasn't finished. If that was cancelled, the next update draws it. */
+    private var undrawn: String? = null
+
     var hasData = false
         private set
 
@@ -295,9 +299,12 @@ object ListsWidget {
             )
         }
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getString("data", null) == json.toString()) return
-        prefs.edit { putString("data", json.toString()) }
+        val data = json.toString()
+        if (prefs.getString("data", null) == data && undrawn != data) return
+        undrawn = data
+        prefs.edit { putString("data", data) }
         redrawAll(context)
+        if (undrawn == data) undrawn = null
     }
 
     /** Clears the widget data, e.g. after signing out (settings are kept). */
