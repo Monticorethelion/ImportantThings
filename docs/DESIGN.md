@@ -37,7 +37,8 @@ you've belled and what has happened to them).
 On a list you can:
 
 - Add an item ("Add something important…").
-- Reorder by priority by dragging the handle.
+- Reorder by priority by dragging the handle, or with "Move to top", "Move up"
+  and "Move down" in the item's menu.
 - Check an item off, edit it (tap the text), or use the menu to **Put away…**
   until a date or **Delete**. Put-away items show "Bring back".
 - Tap the **bell** to include the item in your reminders.

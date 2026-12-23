@@ -484,6 +484,14 @@ private fun ListScreen(
         item.watchers.filter { it != me }.takeIf { it.isNotEmpty() }
             ?.joinToString(" and ") { nameOf(it) + "'s" }?.let { "In $it reminders" }
 
+    /** Moves an item without dragging it. */
+    fun move(item: Item, to: Int) {
+        val from = ordered.indexOfFirst { it.id == item.id }
+        if (from < 0 || to !in ordered.indices || from == to) return
+        ordered = ordered.toMutableList().apply { add(to, removeAt(from)) }
+        repo.reorder(owner, ordered.map { it.id })
+    }
+
     val listState = rememberLazyListState()
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
         val f = ordered.indexOfFirst { it.id == from.key }
@@ -569,6 +577,9 @@ private fun ListScreen(
                             }
                             BellButton(me in item.watchers) { toggleBell(item) }
                             ItemMenu(
+                                position = ordered.indexOfFirst { it.id == item.id },
+                                count = ordered.size,
+                                onMove = { to -> move(item, to) },
                                 onPutAway = { puttingAway = item },
                                 onDelete = { deleteWithUndo(item) },
                             )
@@ -988,10 +999,17 @@ private fun AddRow(onAdd: (String) -> Unit) {
 }
 
 @Composable
-private fun ItemMenu(onPutAway: () -> Unit, onDelete: () -> Unit) {
+private fun ItemMenu(position: Int, count: Int, onMove: (Int) -> Unit, onPutAway: () -> Unit, onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        if (position > 0) {
+            DropdownMenuItem(text = { Text("Move to top") }, onClick = { open = false; onMove(0) })
+            DropdownMenuItem(text = { Text("Move up") }, onClick = { open = false; onMove(position - 1) })
+        }
+        if (position < count - 1) {
+            DropdownMenuItem(text = { Text("Move down") }, onClick = { open = false; onMove(position + 1) })
+        }
         DropdownMenuItem(text = { Text("Put away…") }, onClick = { open = false; onPutAway() })
         DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
     }
