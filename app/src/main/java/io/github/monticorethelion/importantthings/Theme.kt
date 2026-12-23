@@ -150,7 +150,7 @@ private val LightPalette = lightColorScheme(
     surfaceContainer = Color(0xFFFFFDFB),
     surfaceContainerHigh = Color(0xFFF8EEEC),
     surfaceContainerHighest = Color(0xFFF2E6E6),
-    outline = Color(0xFFD9C6CB),
+    outline = Color(0xFF8A747B),
     outlineVariant = Color(0xFFEBDCDF),
 )
 
@@ -171,7 +171,7 @@ private val DarkPalette = darkColorScheme(
     surfaceContainer = Color(0xFF241D27),
     surfaceContainerHigh = Color(0xFF2E2631),
     surfaceContainerHighest = Color(0xFF39303C),
-    outline = Color(0xFF6B5C68),
+    outline = Color(0xFF9A8A96),
     outlineVariant = Color(0xFF433842),
 )
 
@@ -202,9 +202,25 @@ fun AppTheme(content: @Composable () -> Unit) {
 fun AccentColor.onScreen(): Color =
     if (MaterialTheme.colorScheme.background.luminance() < 0.5f) main else deep
 
+/** Dark or white, whichever is easier to read on [color] (at least 4.8:1 on every accent used as a button). */
+fun readableOn(color: Color): Color = if (color.luminance() > 0.18f) Color(0xFF1D1600) else Color.White
+
+/** Cards of items still to do. In dark theme they're lighter than the background, or they'd have no visible edge. */
+@Composable
+fun activeCardColor(): Color = MaterialTheme.colorScheme.run {
+    if (background.luminance() < 0.5f) surfaceContainerHigh else surfaceContainerLowest
+}
+
+/** Cards of finished items: quieter than [activeCardColor]. */
+@Composable
+fun doneCardColor(): Color = MaterialTheme.colorScheme.run {
+    if (background.luminance() < 0.5f) surfaceContainerLow else surfaceContainerHigh
+}
+
 private fun ColorScheme.withAccent(accent: AccentColor, dark: Boolean): ColorScheme {
-    val strong = if (dark) accent.main else accent.deep
-    val onStrong = if (strong.luminance() > 0.5f) Color(0xFF1D1600) else Color.White
+    // Nudged a little further from the background, so colored text is readable on tinted cards too (4.8:1 or better).
+    val strong = if (dark) lerp(accent.main, Color.White, 0.15f) else lerp(accent.deep, Color.Black, 0.05f)
+    val onStrong = readableOn(strong)
     return copy(
         primary = strong,
         onPrimary = onStrong,
