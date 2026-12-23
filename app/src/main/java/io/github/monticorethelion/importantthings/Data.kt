@@ -106,7 +106,8 @@ data class Schedule(
 
 data class Profile(val name: String?, val schedule: Schedule, val color: AccentColor? = null)
 
-private val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
+/** Made anew each time, because a format keeps the language it was made in. */
+private val dayFormat get() = DateTimeFormatter.ofPattern("EEE, MMM d")
 
 fun formatDay(date: Date): String = date.toInstant().atZone(ZoneId.systemDefault()).format(dayFormat)
 
