@@ -1,0 +1,7 @@
+<resources>
+    <!-- The screen shown while the app starts, so dark theme doesn't open with a bright flash. -->
+    <style name="Theme.ImportantThings" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+    <color name="background">#17121A</color>
+</resources>
