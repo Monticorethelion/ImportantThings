@@ -40,6 +40,8 @@ On a list you can:
 - Reorder by priority by dragging the handle.
 - Check an item off, edit it (tap the text), or use the menu to **Put away…**
   until a date or **Delete**. Put-away items show "Bring back".
+- Tap **Undo** after finishing, un-ticking, putting away, bringing back or deleting an item, cancelling
+  a reminder or leaving the check-in. Several in a row are undone together.
 - Tap the **bell** and choose when to be reminded: in an hour, this evening,
   tomorrow morning, a date and time you pick, or your regular check-in. If the
   check-in is off, it asks for a daily time first.
