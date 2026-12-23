@@ -959,7 +959,7 @@ private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
                     Text("at")
                     TextButton(onClick = { pickTime = true }) { Text(timeText) }
                 }
-                schedule.nextAfter(java.time.ZonedDateTime.now())?.let { next ->
+                schedule.nextAfter(Instant.ofEpochMilli(rememberNow()).atZone(ZoneId.systemDefault()))?.let { next ->
                     Subtle("Next: ${formatDay(Date.from(next.toInstant()))} at $timeText")
                 }
                 TextButton(onClick = { DigestPreview.sendNow(context) }) { Text("Send me one now") }
@@ -1063,10 +1063,11 @@ private fun morningOf(date: LocalDate): Date =
 @Composable
 private fun PutAwayDialog(onDismiss: () -> Unit, onPick: (Date) -> Unit) {
     var pickDate by remember { mutableStateOf(false) }
-    val today = LocalDate.now()
+    // The dialog can stay open past midnight.
+    val today = Instant.ofEpochMilli(rememberNow()).atZone(ZoneId.systemDefault()).toLocalDate()
 
     if (pickDate) {
-        val todayUtc = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val todayUtc by rememberUpdatedState(today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
             selectableDates = object : SelectableDates {
@@ -1077,7 +1078,7 @@ private fun PutAwayDialog(onDismiss: () -> Unit, onPick: (Date) -> Unit) {
             onDismissRequest = onDismiss,
             confirmButton = {
                 TextButton(
-                    enabled = pickerState.selectedDateMillis != null,
+                    enabled = pickerState.selectedDateMillis.let { it != null && it > todayUtc },
                     onClick = {
                         val day = Instant.ofEpochMilli(pickerState.selectedDateMillis!!)
                             .atZone(ZoneOffset.UTC).toLocalDate()
