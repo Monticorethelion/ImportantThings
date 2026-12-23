@@ -3,6 +3,7 @@ package io.github.monticorethelion.importantthings
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.LocalActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 
 /*
  * How the app handles Android's bars (edge-to-edge):
@@ -32,7 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 /** Keeps system bar icons readable for the app's own light/dark choice. Called from AppTheme. */
 @Composable
 fun SystemBarsFollowTheme(dark: Boolean) {
-    val activity = LocalContext.current as? ComponentActivity ?: return
+    val activity = LocalActivity.current as? ComponentActivity ?: return
     LaunchedEffect(dark) {
         val transparent = android.graphics.Color.TRANSPARENT
         val style = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
