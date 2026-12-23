@@ -103,6 +103,7 @@ fun BellDialog(
     var day by remember { mutableStateOf(LocalDate.now()) }
     val now = ZonedDateTime.now()
     val current = item.reminderFor(me, now.toInstant().toEpochMilli())
+    val rang = item.rangFor(me, now.toInstant().toEpochMilli())
     val watching = me in item.watchers
 
     fun confirm(text: String) {
@@ -132,6 +133,13 @@ fun BellDialog(
                         Choice("Cancel the reminder for ${formatDayTime(current)}") {
                             repo.setReminder(item.owner, item.id, me, null)
                             messages.show("Reminder cancelled")
+                            onDismiss()
+                        }
+                    }
+                    if (rang != null) {
+                        Choice("Clear the reminder from ${formatDayTime(rang)}") {
+                            repo.setReminder(item.owner, item.id, me, null)
+                            messages.show("Reminder cleared")
                             onDismiss()
                         }
                     }
