@@ -31,33 +31,52 @@ list to find the other person's tab.
 ## Screens
 
 Tabs: **your list**, **the other person's list**, **Top** (the first 5 active
-items of each list, plus how many are put away) and **Reminders** (the items
-you've belled, when they'll ring and what has happened to them).
+items of each list, plus how many are put away) and **Reminders** (the check-in
+schedule, and the items you've belled, when they'll ring and what has happened
+to them).
+
+Words: a **reminder** rings once, at a time you picked. The **check-in** is the
+repeating notification about one item at a time.
 
 On a list you can:
 
 - Add an item ("Add something important…").
-- Reorder by priority by dragging the handle.
+- Reorder by priority by dragging the handle. Screen readers offer the same moves as
+  actions on the handle.
 - Check an item off, edit it (tap the text), or use the menu to **Put away…**
-  until a date or **Delete**. Put-away items show "Bring back".
+  until a date or **Delete**. Put-away items show "Bring back". Deleting offers **Undo**;
+  deleting several in a row undoes them together.
+- Swipe an item right to finish it, or left to put it away.
 - Tap the **bell** and choose when to be reminded: in an hour, this evening,
   tomorrow morning, a date and time you pick, or your regular check-in. If the
   check-in is off, it asks for a daily time first.
 
 A **"What's changed"** card shows what the *other* person did since you last
 tapped "Got it" (up to the newest change shown): added, completed, put away or deleted items, and put-away
-items that came back. Your own changes are left out.
+items that came back. Your own changes are left out. The cards are at the top of every tab and scroll away
+with the list.
 
 The menu has Settings, Check for updates, Sign out and the version number.
+
+A list that hasn't arrived yet says "Loading…"; one that can't be loaded says so
+and offers "Try again". When the phone is offline, a line under the tabs says so:
+changes are kept on the phone and sync later. If the server refuses a change, a
+message names it.
+
+Rotating or folding the phone, or switching it to dark theme or larger text, re-lays out the screen without restarting it, so
+an open dialog, Undo or an update download survives. The tabs share the width
+equally, and scroll sideways only when a label wouldn't fit (large text). When an
+item's text would get too narrow, its buttons go under it. In a window lower than
+480 dp (a phone on its side) dates and times are typed instead of picked, the
+cards at the top shrink to a row, and the title makes way for the keyboard.
+Times follow the phone's 12- or 24-hour setting.
 
 ## Settings
 
 - **Your color**: your accent color, saved to your profile so both phones
   show it.
 - **Theme**: Match phone, Light or Dark. **Background colors**: app palette or
-  match wallpaper.
-- **Reminder schedule**: Off, Daily, Weekly or Monthly at a chosen time, with
-  "Send me one now" to test it.
+  match wallpaper. From Android 12 the launch screen uses the chosen theme too.
 
 ## Notifications
 
@@ -68,7 +87,8 @@ The menu has Settings, Check for updates, Sign out and the version number.
   phone of the person who set them. The item stays on the list. Finishing or
   deleting it cancels the reminder; if the other person does that, your phone
   notices at its next sync (about every half hour, or when you open the app).
-- **Check-in**: on your reminder schedule you get one notification about one
+- **Check-in**: on the schedule you set in the Reminders tab (Off, Daily, Weekly or
+  Monthly at a chosen time, with "Send me one now" to test it) you get one notification about one
   belled item, rotating so the least recently shown comes up next ("How's X
   going?" for your items, "Ask <name> about X" for theirs). Completed or deleted items get one last
   mention, then drop out.

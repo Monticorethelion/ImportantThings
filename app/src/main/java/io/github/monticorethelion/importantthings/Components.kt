@@ -3,10 +3,22 @@
 package io.github.monticorethelion.importantthings
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
@@ -14,19 +26,32 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -116,4 +141,87 @@ fun <T> ChipRow(
 @Composable
 fun ChosenMark() {
     Icon(Icons.Default.Check, "Chosen")
+}
+
+/** A list that didn't load: what happened, what to do, and a way to do it. */
+@Composable
+fun LoadError(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+        OutlinedButton(onClick = onRetry) { Text("Try again") }
+    }
+}
+
+/** One of the main tabs. [color] is the person's dot, or null for a shared tab. */
+class MainTab(val id: String, val label: String, val color: Color?)
+
+private val TAB_PADDING = 6.dp // on each side; Material's own 16 dp pushes the last tab off a small phone
+private val TAB_DOT = 8.dp
+private val TAB_DOT_GAP = 6.dp
+
+/** The main tabs, equally wide. If a label wouldn't fit (small phone, large text) they scroll sideways instead. */
+@Composable
+fun MainTabs(tabs: List<MainTab>, selected: Int, onSelect: (String) -> Unit) {
+    val style = MaterialTheme.typography.titleSmall
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val widest = remember(tabs.map { it.label to (it.color != null) }, style, density) {
+        with(density) {
+            tabs.maxOf { t ->
+                val dot = if (t.color != null) TAB_DOT + TAB_DOT_GAP else 0.dp
+                measurer.measure(t.label, style, maxLines = 1).size.width.toDp() + dot + TAB_PADDING * 2
+            }
+        }
+    }
+    val content = @Composable {
+        tabs.forEachIndexed { i, t ->
+            Tab(
+                selected = i == selected,
+                onClick = { onSelect(t.id) },
+                selectedContentColor = MaterialTheme.colorScheme.primary,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
+                Row(
+                    Modifier.heightIn(min = 48.dp).padding(horizontal = TAB_PADDING),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (t.color != null) {
+                        Box(Modifier.size(TAB_DOT).clip(CircleShape).background(t.color))
+                        Spacer(Modifier.width(TAB_DOT_GAP))
+                    }
+                    Text(
+                        t.label,
+                        modifier = Modifier.widthIn(max = 200.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = style,
+                    )
+                }
+            }
+        }
+    }
+    BoxWithConstraints {
+        val background = MaterialTheme.colorScheme.background
+        if (widest * tabs.size <= maxWidth) {
+            PrimaryTabRow(
+                selectedTabIndex = selected,
+                containerColor = background,
+                indicator = {
+                    TabRowDefaults.PrimaryIndicator(
+                        Modifier.tabIndicatorOffset(selected, matchContentSize = true),
+                        width = Dp.Unspecified,
+                    )
+                },
+            ) { content() }
+        } else {
+            // The row's own line is only as wide as the tabs, which can be narrower than the screen.
+            HorizontalDivider(Modifier.align(Alignment.BottomStart))
+            PrimaryScrollableTabRow(
+                selectedTabIndex = selected,
+                containerColor = Color.Transparent,
+                edgePadding = 0.dp,
+                divider = {},
+            ) { content() }
+        }
+    }
 }

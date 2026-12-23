@@ -1,5 +1,7 @@
 package io.github.monticorethelion.importantthings
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -338,6 +340,10 @@ object ListsWidget {
         prefs.edit { putString("data", json.toString()) }
         redrawAll(context)
     }
+
+    /** True if there's one on the home screen already. */
+    fun isPlaced(context: Context): Boolean =
+        AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, QuickViewWidgetReceiver::class.java)).isNotEmpty()
 
     /** Clears the widget data, e.g. after signing out (settings are kept). */
     suspend fun clear(context: Context) {

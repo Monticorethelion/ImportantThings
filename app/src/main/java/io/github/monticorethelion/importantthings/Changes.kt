@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -21,8 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
@@ -83,54 +80,47 @@ object ChangesSeen {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putLong("seen", at) }
 }
 
-/**
- * Uses at most 40% of the height that's left (but at least 120 dp), so the
- * lists below always keep room, also with the keyboard open.
- */
-private fun Modifier.leaveRoomBelow() = layout { measurable, constraints ->
-    val max = if (constraints.hasBoundedHeight) {
-        (constraints.maxHeight * 0.4f).toInt().coerceAtLeast(120.dp.roundToPx()).coerceAtMost(constraints.maxHeight)
-    } else constraints.maxHeight
-    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = max))
-    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-}
-
+/** [compact] keeps it to one row until it's opened, for a phone on its side. */
 @Composable
-fun ChangesCard(changes: List<Change>, onDismiss: () -> Unit) {
+fun ChangesCard(changes: List<Change>, compact: Boolean = false, onDismiss: () -> Unit) {
     if (changes.isEmpty()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val shown = if (expanded) changes else changes.take(4)
+    val few = if (compact) 0 else 4
+    val shown = if (expanded) changes else changes.take(few)
+    val buttons = @Composable {
+        if (changes.size > few) {
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "Show less" else "Show all ${changes.size}")
+            }
+        }
+        TextButton(onClick = onDismiss) { Text("Got it") }
+    }
     Card(
-        Modifier.leaveRoomBelow().fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).animateContentSize(),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).animateContentSize(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
-        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
-            Text("What's changed", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            // Only the changes scroll, so "Got it" is always in reach.
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                shown.forEach { change ->
-                    Row(Modifier.padding(top = 4.dp, end = 8.dp)) {
-                        Text("•  ", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            change.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = if (compact) 4.dp else 12.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("What's changed", Modifier.weight(1f), MaterialTheme.typography.titleSmall)
+                if (compact) buttons()
+            }
+            shown.forEach { change ->
+                Row(Modifier.padding(top = 4.dp, end = 8.dp)) {
+                    Text("•  ", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        change.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (changes.size > 4) {
-                    TextButton(onClick = { expanded = !expanded }) {
-                        Text(if (expanded) "Show less" else "Show all ${changes.size}")
-                    }
-                }
-                TextButton(onClick = onDismiss) { Text("Got it") }
+            if (!compact) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { buttons() }
             }
         }
     }
