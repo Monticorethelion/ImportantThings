@@ -195,7 +195,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     val selected = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0)
 
     // "What's changed": what the other person did since you last tapped Got it.
-    var changesSeen by remember { mutableLongStateOf(ChangesSeen.get(context)) }
+    var changesSeen by remember { mutableStateOf(ChangesSeen.get(context)) }
     val changesNow = rememberNow()
     val changes = remember(myState, partnerState, changesSeen, changesNow, partnerName) {
         val all = listOfNotNull(myState, partnerState).filter { it.error == null }.flatMap { it.items }
