@@ -5,6 +5,7 @@ package io.github.monticorethelion.importantthings
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -179,7 +180,8 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    var updateLater by rememberSaveable { mutableStateOf<String?>(null) } // hidden until the app starts again, or you ask
+    val owner = LocalActivity.current as androidx.activity.ComponentActivity
+    var updateLater by remember { androidx.lifecycle.ViewModelProvider(owner)[UpdateLater::class.java].version }
     var checkUpdates by remember { mutableLongStateOf(0L) }
     var update by remember { mutableStateOf<Updater.Release?>(null) }
     LaunchedEffect(checkUpdates) {
@@ -321,6 +323,14 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
             }
         }
     }
+}
+
+/**
+ * The version you answered "Later" to. Its card is hidden until the app starts again, or you ask.
+ * A ViewModel, because it survives a rotation but not the end of the app.
+ */
+class UpdateLater : androidx.lifecycle.ViewModel() {
+    val version = mutableStateOf<String?>(null)
 }
 
 @Composable
