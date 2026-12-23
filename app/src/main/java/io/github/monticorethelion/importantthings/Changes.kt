@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -15,10 +17,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,26 +83,41 @@ object ChangesSeen {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putLong("seen", at) }
 }
 
+/**
+ * Uses at most 40% of the height that's left (but at least 120 dp), so the
+ * lists below always keep room, also with the keyboard open.
+ */
+private fun Modifier.leaveRoomBelow() = layout { measurable, constraints ->
+    val max = if (constraints.hasBoundedHeight) {
+        (constraints.maxHeight * 0.4f).toInt().coerceAtLeast(120.dp.roundToPx()).coerceAtMost(constraints.maxHeight)
+    } else constraints.maxHeight
+    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = max))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
 @Composable
 fun ChangesCard(changes: List<Change>, onDismiss: () -> Unit) {
     if (changes.isEmpty()) return
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val shown = if (expanded) changes else changes.take(4)
     Card(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).animateContentSize(),
+        Modifier.leaveRoomBelow().fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).animateContentSize(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
             Text("What's changed", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            shown.forEach { change ->
-                Row(Modifier.padding(top = 4.dp, end = 8.dp)) {
-                    Text("•  ", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        change.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = if (expanded) 3 else 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            // Only the changes scroll, so "Got it" is always in reach.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                shown.forEach { change ->
+                    Row(Modifier.padding(top = 4.dp, end = 8.dp)) {
+                        Text("•  ", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            change.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             Row(
