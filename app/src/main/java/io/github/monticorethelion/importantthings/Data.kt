@@ -291,15 +291,18 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
         item(owner, id).update("putAwayUntil", null)
     }
 
-    /** Undo: puts back whether, when and by whom [item] was finished or put away. */
+    /**
+     * Undo: puts back whether, when and by whom [item] was finished or put away.
+     * The time of a change that hasn't been sent yet reads as null, so the server sets it then.
+     */
     fun restore(item: Item) {
         item(item.owner, item.id).update(
             mapOf(
                 "done" to item.done,
-                "doneAt" to item.doneAt,
+                "doneAt" to (item.doneAt ?: if (item.done) FieldValue.serverTimestamp() else null),
                 "doneBy" to item.doneBy,
                 "putAwayUntil" to item.putAwayUntil,
-                "putAwayAt" to item.putAwayAt,
+                "putAwayAt" to (item.putAwayAt ?: if (item.putAwayUntil != null) FieldValue.serverTimestamp() else null),
                 "putAwayBy" to item.putAwayBy,
             )
         )
