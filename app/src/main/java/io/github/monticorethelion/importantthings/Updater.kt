@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -59,7 +60,11 @@ object Updater {
             val file = File(dir, "update.apk")
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.instanceFollowRedirects = true
+            // Without these a lost connection would leave the download hanging forever.
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 30_000
             try {
+                if (conn.responseCode != 200) throw IOException("GitHub answered ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
                     file.outputStream().use { output ->
@@ -79,6 +84,7 @@ object Updater {
                                 }
                             }
                         }
+                        if (total > 0 && done < total) throw IOException("The download stopped early")
                     }
                 }
             } finally {

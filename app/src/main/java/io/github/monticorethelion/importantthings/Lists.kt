@@ -360,15 +360,22 @@ private fun UpdateBanner(release: Updater.Release) {
     }
 }
 
-/** Current time, refreshed every minute so put-away items reappear on time. */
+/**
+ * Current time, refreshed as each minute starts and when the app comes back to the front, so put-away items
+ * reappear on time and a reminder that just rang isn't still listed as coming up.
+ */
 @Composable
 private fun rememberNow(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(60_000)
+            delay(60_000 - System.currentTimeMillis() % 60_000)
             now = System.currentTimeMillis()
         }
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        now = System.currentTimeMillis()
+        onPauseOrDispose { }
     }
     return now
 }
