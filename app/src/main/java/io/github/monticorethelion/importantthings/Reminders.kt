@@ -54,8 +54,8 @@ object Notify {
                 .apply { description = "When something you put away is back on your list" }
         )
         nm.createNotificationChannel(
-            NotificationChannel(DIGEST_CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH)
-                .apply { description = "Your daily, weekly or monthly check-in about an item you belled" }
+            NotificationChannel(DIGEST_CHANNEL, "Check-ins", NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = "Your daily, weekly or monthly notification about one item in your check-in" }
         )
         nm.createNotificationChannel(
             NotificationChannel(TIMED_CHANNEL, "Reminders at a set time", NotificationManager.IMPORTANCE_HIGH)
@@ -71,8 +71,18 @@ object Notify {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** False if notifications are blocked for this app, so nothing would show up. */
-    fun allowed(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    /** False if notifications are blocked for this app, or just this kind of them, so nothing would show up. */
+    fun allowed(context: Context, channel: String): Boolean {
+        val nm = NotificationManagerCompat.from(context)
+        // No channel yet means nobody has blocked it: they're made with the first notification.
+        return nm.areNotificationsEnabled() &&
+            nm.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** What this phone blocks, in words, or empty if everything can get through. */
+    fun blocked(context: Context): List<String> = listOf(
+        DIGEST_CHANNEL to "check-ins", TIMED_CHANNEL to "reminders", PUT_AWAY_CHANNEL to "put-away items coming back",
+    ).filter { (channel, _) -> !allowed(context, channel) }.map { it.second }
 
     fun openSettings(context: Context) = context.startActivity(
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -186,6 +196,8 @@ open class ItemAlerts(
     private val scheme: String,
     private val channel: String,
     private val title: String,
+    /** The tab a tap on the notification opens. */
+    private val tab: String,
 ) {
     private fun prefs(context: Context) = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
@@ -255,7 +267,7 @@ open class ItemAlerts(
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(Notify.openAppIntent(context))
+            .setContentIntent(Notify.openAppIntent(context, tab))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .build()
@@ -267,7 +279,8 @@ open class ItemAlerts(
  * "It's back" notifications for put-away items on *your own* list.
  * Each phone sets them for its owner's items whenever the list syncs.
  */
-object PutAwayAlerts : ItemAlerts("putaway", Alarms.ACTION_PUT_AWAY, "putaway", Notify.PUT_AWAY_CHANNEL, "Back on your list") {
+object PutAwayAlerts :
+    ItemAlerts("putaway", Alarms.ACTION_PUT_AWAY, "putaway", Notify.PUT_AWAY_CHANNEL, "Back on your list", TAB_ME) {
     fun sync(context: Context, myItems: List<Item>) {
         val now = System.currentTimeMillis()
         val wanted = myItems.filter { it.isPutAway(now) }.associateWith { it.putAwayUntil!!.toDate().time }
@@ -279,7 +292,8 @@ object PutAwayAlerts : ItemAlerts("putaway", Alarms.ACTION_PUT_AWAY, "putaway", 
  * One-time reminders *you* set with the bell, on either list. They ring only
  * your phone. Pass the items of both lists: anything missing is cancelled.
  */
-object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notify.TIMED_CHANNEL, "Reminder") {
+object TimedReminders :
+    ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notify.TIMED_CHANNEL, "Reminder", MainActivity.TAB_REMINDERS) {
     fun sync(context: Context, allItems: List<Item>, me: String) {
         val now = System.currentTimeMillis()
         val wanted = allItems.mapNotNull { item -> item.reminderFor(me, now)?.let { item to it } }.toMap()
@@ -398,7 +412,7 @@ class DigestWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val ctx = applicationContext
         val me = Firebase.auth.currentUser?.email?.lowercase() ?: return Result.success()
         // Blocked: it wouldn't show, so don't use up an item's turn either.
-        if (!Notify.allowed(ctx)) return Result.success()
+        if (!Notify.allowed(ctx, Notify.DIGEST_CHANNEL)) return Result.success()
         val repo = Repo()
         return try {
             val allowed = repo.getAllowed()
@@ -412,10 +426,10 @@ class DigestWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val (title, body) = if (item != null) {
                 val pos = positionOf(item, lists[item.owner].orEmpty(), now)
                 val msg = CheckIn.message(item, now, me, nameOf, statusLine(item, now, me, nameOf, pos))
-                CheckIn.markShown(ctx, item, now)
+                if (!preview) CheckIn.markShown(ctx, item, now) // trying it out doesn't use up a turn
                 msg.title to msg.body
             } else if (preview) {
-                "Nothing belled yet" to "Tap the bell on an item to get check-ins about it."
+                "Nothing in your check-in yet" to "Tap the bell on an item and choose your regular check-in."
             } else {
                 return Result.success()
             }

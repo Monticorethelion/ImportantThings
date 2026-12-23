@@ -4,12 +4,14 @@ package io.github.monticorethelion.importantthings
 
 import android.Manifest
 import android.os.Build
+import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -35,6 +37,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -124,7 +127,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Date
 
-private const val TAB_ME = "me"
+internal const val TAB_ME = "me"
 private const val TAB_PARTNER = "partner"
 private const val TAB_TOP = "top"
 
@@ -192,6 +195,10 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     var checkUpdates by remember { mutableLongStateOf(0L) }
     var update by remember { mutableStateOf<Updater.Release?>(null) }
     val install = remember { UpdateInstall(context, scope) }
+    LaunchedEffect(repo) {
+        repo.writeFailures.collect { messages.show(it) }
+    }
+
     LaunchedEffect(checkUpdates) {
         if (checkUpdates > 0) messages.show("Checking for updates…")
         val result = runCatching { Updater.newerRelease(BuildConfig.VERSION_NAME) }
@@ -436,6 +443,7 @@ private fun ListScreen(
     repo: Repo,
     messages: Messages,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val now = rememberNow()
 
@@ -575,7 +583,7 @@ private fun ListScreen(
                                     style = MaterialTheme.typography.bodyLarge,
                                     textDecoration = if (completing) TextDecoration.LineThrough else null,
                                 )
-                                item.reminderFor(me, now)?.let { Subtle("Reminder ${formatDayTime(it)}") }
+                                item.reminderFor(me, now)?.let { Subtle("Reminder ${formatDayTime(context, it)}") }
                                 othersWatching(item)?.let { Subtle(it) }
                             }
                             BellButton(belled(item)) { bellingId = item.id }
@@ -675,7 +683,7 @@ private fun ListScreen(
         BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null })
     }
     puttingAway?.let { item ->
-        PutAwayDialog(onDismiss = { puttingAway = null }) { until ->
+        PutAwayDialog(item.text, mine = owner == me, onDismiss = { puttingAway = null }) { until ->
             repo.putAway(owner, item.id, until, me)
             puttingAway = null
             messages.show("Put away until ${formatDay(until)}")
@@ -833,6 +841,7 @@ private fun RemindersScreen(
     repo: Repo,
     messages: Messages,
 ) {
+    val context = LocalContext.current
     val now = rememberNow()
     var bellingId by rememberSaveable { mutableStateOf<String?>(null) }
     val all = lists.flatMap { it.items }
@@ -842,7 +851,7 @@ private fun RemindersScreen(
     val theirs = partner?.let { p -> all.filter { p in it.watchers } }.orEmpty()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
-        item(key = "schedule") { ScheduleCard(schedule ?: Schedule(), onSchedule) }
+        item(key = "schedule") { ScheduleCard(schedule ?: Schedule(), all.count { me in it.watchers }, messages, onSchedule) }
         item(key = "mine-header") {
             Text(
                 "Your reminders",
@@ -862,7 +871,7 @@ private fun RemindersScreen(
                         item.text,
                         textDecoration = if (item.deleted || item.done) TextDecoration.LineThrough else null,
                     )
-                    item.reminderFor(me, now)?.let { Subtle("Reminder ${formatDayTime(it)}") }
+                    item.reminderFor(me, now)?.let { Subtle("Reminder ${formatDayTime(context, it)}") }
                     Subtle(statusLine(item, now, me, nameOf, positionOf(item, listsByOwner[item.owner].orEmpty(), now)))
                 }
                 BellButton(true) {
@@ -894,45 +903,41 @@ private fun RemindersScreen(
     }
 }
 
+/** e.g. "check-ins, reminders and put-away items". */
+private fun inWords(list: List<String>): String =
+    if (list.size < 2) list.joinToString() else list.dropLast(1).joinToString(", ") + " and " + list.last()
+
 @Composable
-private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
+private fun ScheduleCard(schedule: Schedule, itemCount: Int, messages: Messages, onSchedule: (Schedule) -> Unit) {
     val context = LocalContext.current
-    var pickTime by remember { mutableStateOf(false) }
+    var pickTime by rememberSaveable { mutableStateOf(false) }
     var dayMenu by remember { mutableStateOf(false) }
     val time = java.time.LocalTime.of(schedule.hour, schedule.minute)
-    val timeText = time.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
+    val timeText = formatTime(context, time)
     val weekdays = java.time.DayOfWeek.entries
 
     // Checked again on every return to the app, e.g. from the phone's settings.
-    var notificationsOn by remember { mutableStateOf(true) }
+    var blocked by remember { mutableStateOf(emptyList<String>()) }
     LifecycleResumeEffect(Unit) {
-        notificationsOn = Notify.allowed(context)
+        blocked = Notify.blocked(context)
         onPauseOrDispose {}
     }
 
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = activeCardColor())) {
         Column(Modifier.padding(16.dp)) {
-            if (!notificationsOn) {
+            if (blocked.isNotEmpty()) {
                 Text(
-                    "Notifications are blocked on this phone, so no reminder can reach you.",
+                    "This phone blocks notifications for ${inWords(blocked)}, so those can't reach you.",
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 TextButton(onClick = { Notify.openSettings(context) }) { Text("Turn on notifications") }
             }
-            Text("Regular check-in", style = MaterialTheme.typography.titleMedium)
+            SectionTitle("Regular check-in")
             Subtle("A notification about one of the items in your check-in. They take turns, so each one comes up.")
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Repeat.entries.forEach { r ->
-                    FilterChip(
-                        selected = schedule.repeat == r,
-                        onClick = { onSchedule(schedule.copy(repeat = r)) },
-                        label = { Text(r.label) },
-                    )
-                }
-            }
+            ChipRow(Repeat.entries, schedule.repeat, { it.label }, spacing = 4.dp) { onSchedule(schedule.copy(repeat = it)) }
             if (schedule.repeat != Repeat.OFF) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                     when (schedule.repeat) {
                         Repeat.WEEKLY -> {
                             Text("Every")
@@ -945,6 +950,7 @@ private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
                                         DropdownMenuItem(
                                             text = { Text(d.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())) },
                                             onClick = { dayMenu = false; onSchedule(schedule.copy(dayOfWeek = d.value)) },
+                                            trailingIcon = { if (d.value == schedule.dayOfWeek) ChosenMark() },
                                         )
                                     }
                                 }
@@ -959,6 +965,7 @@ private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
                                         DropdownMenuItem(
                                             text = { Text("$d") },
                                             onClick = { dayMenu = false; onSchedule(schedule.copy(dayOfMonth = d)) },
+                                            trailingIcon = { if (d == schedule.dayOfMonth) ChosenMark() },
                                         )
                                     }
                                 }
@@ -966,32 +973,35 @@ private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
                         }
                         else -> Text("Every day")
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text("at")
-                    TextButton(onClick = { pickTime = true }) { Text(timeText) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("at", Modifier.padding(start = 8.dp))
+                        TextButton(onClick = { pickTime = true }) { Text(timeText) }
+                    }
                 }
-                schedule.nextAfter(java.time.ZonedDateTime.now())?.let { next ->
+                if (itemCount == 0) {
+                    Subtle("Nothing to check in about yet. Tap the bell on an item and choose your regular check-in.")
+                } else schedule.nextAfter(java.time.ZonedDateTime.now())?.let { next ->
                     Subtle("Next: ${formatDay(Date.from(next.toInstant()))} at $timeText")
                 }
-                TextButton(enabled = notificationsOn, onClick = { DigestPreview.sendNow(context) }) { Text("Send me one now") }
+                TextButton(enabled = "check-ins" !in blocked, onClick = {
+                    DigestPreview.sendNow(context)
+                    messages.show("Your check-in is on its way")
+                }) { Text("Send me one now") }
             }
         }
     }
 
     if (pickTime) {
-        val state = androidx.compose.material3.rememberTimePickerState(schedule.hour, schedule.minute, false)
-        AlertDialog(
-            onDismissRequest = { pickTime = false },
-            title = { Text("Reminder time") },
-            text = { androidx.compose.material3.TimePicker(state = state) },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickTime = false
-                    onSchedule(schedule.copy(hour = state.hour, minute = state.minute))
-                }) { Text("OK") }
+        val state = rememberTimePickerState(schedule.hour, schedule.minute, DateFormat.is24HourFormat(context))
+        TimeDialog(
+            title = "Check-in time",
+            confirm = "OK",
+            onDismiss = { pickTime = false },
+            onConfirm = {
+                pickTime = false
+                onSchedule(schedule.copy(hour = state.hour, minute = state.minute))
             },
-            dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Cancel") } },
-        )
+        ) { ClockPicker(state) }
     }
 }
 
@@ -1072,20 +1082,22 @@ private fun morningOf(date: LocalDate): Date =
     Date.from(date.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant())
 
 @Composable
-private fun PutAwayDialog(onDismiss: () -> Unit, onPick: (Date) -> Unit) {
-    var pickDate by remember { mutableStateOf(false) }
+private fun PutAwayDialog(item: String, mine: Boolean, onDismiss: () -> Unit, onPick: (Date) -> Unit) {
+    var pickDate by rememberSaveable { mutableStateOf(false) }
     val today = LocalDate.now()
 
     if (pickDate) {
         val todayUtc = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+            initialDisplayMode = dateMode(),
             selectableDates = object : SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis > todayUtc
             },
         )
+        val back = { pickDate = false }
         DatePickerDialog(
-            onDismissRequest = onDismiss,
+            onDismissRequest = back,
             confirmButton = {
                 TextButton(
                     enabled = pickerState.selectedDateMillis != null,
@@ -1096,8 +1108,8 @@ private fun PutAwayDialog(onDismiss: () -> Unit, onPick: (Date) -> Unit) {
                     },
                 ) { Text("Put away") }
             },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        ) { DatePicker(pickerState) }
+            dismissButton = { TextButton(onClick = back) { Text("Back") } },
+        ) { DatePicker(pickerState, Modifier.verticalScroll(rememberScrollState())) }
         return
     }
 
@@ -1112,16 +1124,13 @@ private fun PutAwayDialog(onDismiss: () -> Unit, onPick: (Date) -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("Put away until…") },
         text = {
-            Column {
-                Subtle("It's hidden until then, and the list's owner gets a notification that morning.")
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                ItemName(item)
+                Subtle("It's hidden until then, and ${if (mine) "you get" else "the list's owner gets"} a notification that morning.")
                 choices.forEach { (label, day) ->
-                    TextButton(onClick = { onPick(morningOf(day)) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("$label (${formatDay(morningOf(day))})", modifier = Modifier.fillMaxWidth())
-                    }
+                    Choice("$label (${formatDay(morningOf(day))})") { onPick(morningOf(day)) }
                 }
-                TextButton(onClick = { pickDate = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Pick a date…", modifier = Modifier.fillMaxWidth())
-                }
+                Choice("Pick a date…") { pickDate = true }
             }
         },
         confirmButton = {},
