@@ -1017,17 +1017,23 @@ private fun SectionHeader(title: String, expanded: Boolean, onToggle: () -> Unit
 private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(initial) }
     AlertDialog(
-        onDismissRequest = askBeforeDiscarding(changed = text != initial, onDiscard = onDismiss),
+        onDismissRequest = askBeforeDiscarding(changed = isEdited(text, initial), onDiscard = onDismiss),
         // A stray tap next to the dialog shouldn't throw an edit away.
-        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = text == initial),
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = !isEdited(text, initial)),
         title = { Text("Edit") },
         text = { OutlinedTextField(value = text, onValueChange = { text = it }) },
         confirmButton = {
-            TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trim()) }) { Text("Save") }
+            // Without an edit there's nothing to save, and saving could undo the other person's.
+            val opened = rememberSaveable { initial }
+            TextButton(enabled = text.isNotBlank(), onClick = { if (text == opened) onDismiss() else onSave(text.trim()) }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+/** Whether you changed [text] since the dialog opened. The other person can change [initial] meanwhile. */
+@Composable
+private fun isEdited(text: String, initial: String): Boolean = text != rememberSaveable { initial }
 
 /** What Back does in a dialog: closes it, or asks first if something was [changed]. */
 @Composable
