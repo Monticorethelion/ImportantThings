@@ -172,7 +172,8 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                 add(WidgetSection(LIST_PARTNER, partnerName, partnerProfile?.color, it.items))
             }
         }
-        runCatching { ListsWidget.update(context, sections) }
+        val partnerMissing = partner != null && sections.none { it.key == LIST_PARTNER }
+        runCatching { ListsWidget.update(context, sections, keepPartner = partnerMissing) }
     }
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}

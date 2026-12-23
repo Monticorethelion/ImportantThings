@@ -282,10 +282,13 @@ object ListsWidget {
         private set
 
     /** Saves the latest lists and redraws the widgets. */
-    suspend fun update(context: Context, sections: List<WidgetSection>) {
+    suspend fun update(context: Context, sections: List<WidgetSection>, keepPartner: Boolean = false) {
         RefreshWorker.changes++
         val json = JSONArray()
-        sections.forEach { s ->
+        val latest = sections.map { StoredSection(it.key, it.name, it.color, it.top, it.more) }
+        // The other person's list hasn't loaded: the widget keeps the one it has.
+        val kept = if (keepPartner) load(context).filter { it.key == LIST_PARTNER } else emptyList()
+        (latest + kept).forEach { s ->
             json.put(
                 JSONObject().put("key", s.key).put("name", s.name).put("color", s.color?.name ?: "")
                     .put("top", JSONArray(s.top)).put("more", s.more)
