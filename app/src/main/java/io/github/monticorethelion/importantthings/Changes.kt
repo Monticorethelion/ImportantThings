@@ -158,8 +158,10 @@ object CheckIn {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         fun key(item: Item) = item.owner + "/" + item.id
         fun last(item: Item) = prefs.getLong(key(item), 0L)
+        // What ended before the app was on this phone is old news here.
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime
         // Versions before "/told" only kept the time of the check-in.
-        fun told(item: Item) = prefs.getLong(key(item) + "/told", last(item))
+        fun told(item: Item) = prefs.getLong(key(item) + "/told", prefs.getLong(key(item), installed))
         val candidates = mine.filter { item ->
             when {
                 item.deleted -> item.deletedAt.millis() > told(item)
