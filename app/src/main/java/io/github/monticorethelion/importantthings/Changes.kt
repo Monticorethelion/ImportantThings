@@ -158,10 +158,12 @@ object CheckIn {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         fun key(item: Item) = item.owner + "/" + item.id
         fun last(item: Item) = prefs.getLong(key(item), 0L)
+        // Versions before "/told" only kept the time of the check-in.
+        fun told(item: Item) = prefs.getLong(key(item) + "/told", last(item))
         val candidates = mine.filter { item ->
             when {
-                item.deleted -> item.deletedAt.millis() > last(item)
-                item.done -> item.doneAt.millis() > last(item)
+                item.deleted -> item.deletedAt.millis() > told(item)
+                item.done -> item.doneAt.millis() > told(item)
                 else -> true
             }
         }
@@ -169,8 +171,17 @@ object CheckIn {
         return candidates.minByOrNull { last(it) }
     }
 
-    fun markShown(context: Context, item: Item, now: Long) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putLong(item.owner + "/" + item.id, now) }
+    /**
+     * Besides the time, keeps which completion or deletion was mentioned (0 for none): one from before
+     * [now] can reach this phone later, and still gets its last mention.
+     */
+    fun markShown(context: Context, item: Item, now: Long) {
+        val end = if (item.deleted) item.deletedAt else if (item.done) item.doneAt else null
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putLong(item.owner + "/" + item.id, now)
+            putLong(item.owner + "/" + item.id + "/told", end.millis())
+        }
+    }
 
     fun message(item: Item, now: Long, me: String, nameOf: (String) -> String, status: String, random: Random = Random): Message {
         val x = "“${item.text}”"
