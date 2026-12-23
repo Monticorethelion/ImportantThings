@@ -285,7 +285,7 @@ object Digest {
         Alarms.migrate(context)
         val prefs = prefs(context)
         val now = System.currentTimeMillis()
-        val at = prefs.getLong("at", 0L)
+        var at = prefs.getLong("at", 0L)
         val changed = prefs.getString("schedule", null) != schedule.encode()
         // If the last one went off well after now, the clock was ahead, and that day gets its check-in after all.
         // Less than 3 hours is a small correction: the day did ring.
@@ -293,6 +293,15 @@ object Digest {
         prefs.edit {
             putString("schedule", schedule.encode())
             if (changed || clockWasAhead) remove("rang")
+        }
+        if (at > now && !changed && (schedule.repeat == Repeat.WEEKLY || schedule.repeat == Repeat.MONTHLY)) {
+            // Flying east can jump over its hour. A day later is soon enough for a daily one, but here it's due now.
+            // Zones are at most 26 hours apart, so the first time after that is the one the alarm was for.
+            val here = schedule.nextAfter(Instant.ofEpochMilli(at).atZone(ZonedDateTime.now().zone).minusHours(26))
+            if (here != null && here.toInstant().toEpochMilli() <= now) {
+                at = here.toInstant().toEpochMilli()
+                prefs.edit { putLong("at", at) }
+            }
         }
         if (at in 1..now && !changed) {
             // It was due but hasn't gone off (or went off while we weren't looking).
