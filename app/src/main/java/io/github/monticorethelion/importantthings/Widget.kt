@@ -10,6 +10,8 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalSize
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -40,6 +42,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import androidx.glance.unit.ColorProvider as GlanceColor
 
+/** A list's key is also the id of its tab in the app. */
 const val LIST_ME = "me"
 const val LIST_PARTNER = "partner"
 
@@ -165,6 +168,8 @@ fun planWidget(sections: List<StoredSection>, config: WidgetConfig, heightDp: Fl
     return WidgetPlan(font, lines)
 }
 
+private val TAB_KEY = ActionParameters.Key<String>(MainActivity.EXTRA_TAB)
+
 /** The home-screen widget. Each placed widget has its own [WidgetConfig]. */
 class QuickViewWidget : GlanceAppWidget() {
 
@@ -232,7 +237,9 @@ class QuickViewWidget : GlanceAppWidget() {
     @Composable
     private fun Section(s: StoredSection, lines: Int, font: Float, allowMore: Boolean, colors: WidgetColors) {
         // Each list gets its own Column: a widget Column shows at most 10 children.
-        Column(GlanceModifier.fillMaxWidth()) {
+        // A tap opens that list.
+        val open = actionStartActivity<MainActivity>(actionParametersOf(TAB_KEY to s.key))
+        Column(GlanceModifier.fillMaxWidth().clickable(open)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val dot = s.color?.main ?: Color(0xFF9C7BF2)
                 Box(GlanceModifier.size(10.dp).cornerRadius(5.dp).background(ColorProvider(day = dot, night = dot))) {}

@@ -152,9 +152,9 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     val myColor = myProfile?.color
     val partnerColor = partnerProfile?.color
 
-    // A tap on the reminder notification opens the Reminders tab.
+    // A tap on a notification or a widget list opens its tab, also if Settings was open.
     LaunchedEffect(activity?.requestedTab) {
-        activity?.let { a -> a.requestedTab?.let { tab = it; a.requestedTab = null } }
+        activity?.let { a -> a.requestedTab?.let { tab = it; showSettings = false; a.requestedTab = null } }
     }
 
     // Save my display name so the other phone can label my tab.
