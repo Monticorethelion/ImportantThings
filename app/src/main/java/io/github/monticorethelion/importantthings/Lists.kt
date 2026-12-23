@@ -441,10 +441,10 @@ private fun ListScreen(
     var dragging by remember { mutableStateOf(false) }
     LaunchedEffect(active) { if (!dragging) ordered = active }
 
-    val context = LocalContext.current
-    var swipeTip by remember { mutableStateOf(LookPrefs.swipeTip(context)) }
+    val tipContext = LocalContext.current
+    var swipeTip by remember { mutableStateOf(LookPrefs.swipeTip(tipContext)) }
     fun hideSwipeTip() {
-        if (swipeTip) LookPrefs.hideSwipeTip(context)
+        if (swipeTip) LookPrefs.hideSwipeTip(tipContext)
         swipeTip = false
     }
 
