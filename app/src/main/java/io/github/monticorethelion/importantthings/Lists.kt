@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.TextField
@@ -38,6 +39,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -187,12 +191,14 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
 
     var checkUpdates by remember { mutableLongStateOf(0L) }
     var update by remember { mutableStateOf<Updater.Release?>(null) }
+    val install = remember { UpdateInstall(context, scope) }
     LaunchedEffect(checkUpdates) {
+        if (checkUpdates > 0) messages.show("Checking for updates…")
         val result = runCatching { Updater.newerRelease(BuildConfig.VERSION_NAME) }
         if (result.isSuccess) update = result.getOrNull()
         if (checkUpdates > 0) {
             if (result.isFailure) messages.show("Couldn't check for updates. Are you online?")
-            else if (update == null) messages.show("You have the latest version")
+            else messages.show(update?.let { "Version ${it.version} is available. Update at the top of the list." } ?: "You have the latest version")
         }
     }
 
@@ -272,7 +278,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
             snackbarHost = { SnackbarHost(messages.host, Modifier.navigationBarsPadding().imePadding()) },
         ) { padding ->
             Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
-                update?.let { UpdateBanner(it) }
+                update?.let { UpdateBanner(it, install) }
                 ChangesCard(changes) {
                     // Up to the newest one shown, so a change you haven't seen yet still appears.
                     changes.maxOfOrNull { it.at }?.let { ChangesSeen.set(context, it) }
@@ -339,40 +345,33 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
 }
 
 @Composable
-private fun UpdateBanner(release: Updater.Release) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf<String?>(null) }
+private fun UpdateBanner(release: Updater.Release, install: UpdateInstall) {
+    // Back from allowing installs: carry on without another tap.
+    LifecycleResumeEffect(release) {
+        install.resume(release)
+        onPauseOrDispose {}
+    }
     Card(
         Modifier.fillMaxWidth().padding(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Update available: ${release.version}", fontWeight = FontWeight.Bold)
-                Text(status ?: "Tap Update to install it.", style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)) {
+            Column {
+                SectionTitle("Update available: ${release.version}")
+                // Read out when it changes, but not for every percent.
+                val quiet = install.busy && install.progress != null
+                Text(
+                    install.status ?: "Tap Update to install it.",
+                    Modifier.semantics { if (!quiet) liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (install.busy) {
+                    val bar = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    val done = install.progress
+                    if (done == null) LinearProgressIndicator(bar) else LinearProgressIndicator({ done }, bar)
+                }
             }
-            Button(
-                enabled = status == null || status!!.startsWith("Allow") || status!!.startsWith("Download failed"),
-                onClick = {
-                    if (!Updater.canInstall(context)) {
-                        status = "Allow installs from this app, then come back and tap Update again."
-                        Updater.openInstallPermission(context)
-                        return@Button
-                    }
-                    scope.launch {
-                        status = "Downloading…"
-                        try {
-                            val apk = Updater.download(context, release.apkUrl) { status = "Downloading $it%" }
-                            status = "Opening installer…"
-                            Updater.install(context, apk)
-                            status = null
-                        } catch (e: Exception) {
-                            status = "Download failed: ${e.message}"
-                        }
-                    }
-                },
-            ) { Text("Update") }
+            Button(enabled = !install.busy, onClick = { install.start(release) }, modifier = Modifier.align(Alignment.End)) { Text("Update") }
         }
     }
 }

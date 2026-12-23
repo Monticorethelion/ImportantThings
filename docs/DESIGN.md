@@ -90,7 +90,8 @@ wallpaper.
 
 - On launch (or "Check for updates") the app checks this repo's latest GitHub
   Release. If it is newer, it shows "Update available"; tapping **Update**
-  downloads the APK and opens Android's installer.
+  downloads the APK, showing progress, and opens Android's installer. If
+  the download fails, a message says so and Update tries again.
 - Releasing: bump `appVersion` in `app/build.gradle.kts` and merge to `main`.
   The **Release** workflow builds a signed APK and publishes `v<version>`.
 - Every pull request runs the **Build** workflow, which uploads a test APK.
