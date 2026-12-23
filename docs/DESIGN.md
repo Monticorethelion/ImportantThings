@@ -42,6 +42,8 @@ On a list you can:
   until a date or **Delete**. Put-away items show "Bring back".
 - Tap the **bell** to include the item in your reminders.
 
+While you edit an item, Back asks before it drops your change.
+
 A **"What's changed"** card shows what the *other* person did since you last
 tapped "Got it": added, completed, put away or deleted items, and put-away
 items that came back. Your own changes are left out.

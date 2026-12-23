@@ -1017,7 +1017,9 @@ private fun SectionHeader(title: String, expanded: Boolean, onToggle: () -> Unit
 private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(initial) }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = askBeforeDiscarding(changed = text != initial, onDiscard = onDismiss),
+        // A stray tap next to the dialog shouldn't throw an edit away.
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = text == initial),
         title = { Text("Edit") },
         text = { OutlinedTextField(value = text, onValueChange = { text = it }) },
         confirmButton = {
@@ -1025,6 +1027,21 @@ private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** What Back does in a dialog: closes it, or asks first if something was [changed]. */
+@Composable
+private fun askBeforeDiscarding(changed: Boolean, onDiscard: () -> Unit): () -> Unit {
+    var asking by remember { mutableStateOf(false) }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Discard your changes?") },
+            confirmButton = { TextButton(onClick = onDiscard) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep editing") } },
+        )
+    }
+    return { if (changed) asking = true else onDiscard() }
 }
 
 /** Put-away times are 9 AM local on the chosen day. */
