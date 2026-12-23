@@ -103,7 +103,7 @@ fun BellDialog(
     var day by remember { mutableStateOf(LocalDate.now()) }
     val now = ZonedDateTime.now()
     val current = item.reminderFor(me, now.toInstant().toEpochMilli())
-    val rang = item.rangFor(me, now.toInstant().toEpochMilli())
+    val rang = TimedReminders.rangFor(context, item, me, now.toInstant().toEpochMilli())
     val watching = me in item.watchers
 
     fun confirm(text: String) {

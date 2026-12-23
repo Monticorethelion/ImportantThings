@@ -47,7 +47,10 @@ data class Item(
     fun reminderFor(who: String, now: Long): Long? =
         remindAt[who]?.toDate()?.time?.takeIf { it > now && !done && !deleted }
 
-    /** When [who]'s one-time reminder rang, if that was in the last week and the item is still to do. */
+    /**
+     * When [who]'s one-time reminder was due, if that was in the last week and the item is still to do.
+     * It may not have rung, e.g. if the item was done then: see [TimedReminders.rangFor].
+     */
     fun rangFor(who: String, now: Long): Long? =
         remindAt[who]?.toDate()?.time?.takeIf { it <= now && now - it < 7 * 86_400_000L && !done && !deleted }
 }
