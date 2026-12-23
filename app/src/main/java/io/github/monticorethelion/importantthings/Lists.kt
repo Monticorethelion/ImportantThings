@@ -1122,13 +1122,14 @@ private fun ScheduleCard(schedule: Schedule, itemCount: Int, messages: Messages,
         val state = rememberTimePickerState(schedule.hour, schedule.minute, DateFormat.is24HourFormat(context))
         TimeDialog(
             title = "Check-in time",
+            state = state,
             confirm = "OK",
             onDismiss = { pickTime = false },
             onConfirm = {
                 pickTime = false
                 onSchedule(schedule.copy(hour = state.hour, minute = state.minute))
             },
-        ) { ClockPicker(state) }
+        )
     }
 }
 

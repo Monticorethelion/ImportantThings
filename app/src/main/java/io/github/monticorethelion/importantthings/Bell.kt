@@ -23,10 +23,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerLayoutType
+import androidx.compose.material3.TimePickerSelectionMode
 import androidx.compose.material3.TimePickerState
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -230,6 +232,7 @@ fun BellDialog(
             val passed = !at.isAfter(now)
             TimeDialog(
                 title = "What time?",
+                state = state,
                 error = passed,
                 note = if (passed) "That time has already passed. Pick a later one." else formatDayTime(context, at.toInstant().toEpochMilli()),
                 confirm = "Set reminder",
@@ -237,7 +240,7 @@ fun BellDialog(
                 dismiss = "Back",
                 onDismiss = { step = BellStep.DATE },
                 onConfirm = { remind(at) },
-            ) { ClockPicker(state) }
+            )
         }
 
         BellStep.CHECK_IN -> {
@@ -245,6 +248,7 @@ fun BellDialog(
             val state = rememberTimePickerState(base.hour, base.minute, DateFormat.is24HourFormat(context))
             TimeDialog(
                 title = "When should I check in?",
+                state = state,
                 note = "Your check-ins are off. Pick a daily time to turn them on. " +
                     "You can change it to weekly or monthly under Reminders.",
                 confirm = "Turn on",
@@ -255,7 +259,7 @@ fun BellDialog(
                     repo.setWatching(item.owner, item.id, me, true)
                     confirm("Added to your daily check-in")
                 },
-            ) { ClockPicker(state) }
+            )
         }
     }
 }
@@ -293,15 +297,40 @@ fun dateMode(): DisplayMode = if (isShortWindow()) DisplayMode.Input else Displa
 private fun clockFits(): Boolean =
     LocalConfiguration.current.run { screenHeightDp >= 440 + 170 * fontScale }
 
-/** A clock face, or two number fields where that wouldn't fit. */
+/** A clock face, or two number fields where that wouldn't fit. [onHourMissing] says if the hour field has no hour in it. */
 @Composable
-fun ClockPicker(state: TimePickerState) {
-    if (!clockFits()) TimeInput(state) else TimePicker(state, layoutType = TimePickerLayoutType.Vertical)
+private fun ClockPicker(state: TimePickerState, onHourMissing: (Boolean) -> Unit) {
+    if (clockFits()) {
+        TimePicker(state, layoutType = TimePickerLayoutType.Vertical)
+    } else {
+        TimeInput(remember(state) { TypedTime(state, onHourMissing) })
+        // The clock face always has an hour, and new fields start with one.
+        DisposableEffect(state) { onDispose { onHourMissing(false) } }
+    }
+}
+
+/**
+ * Lets [TimeInput] type an hour without changing AM or PM: it passes on the bare number, which
+ * [state] would take for a time on the 24-hour clock. An emptied field arrives as 0, which only
+ * the 24-hour clock has.
+ */
+private class TypedTime(
+    private val state: TimePickerState,
+    private val onHourMissing: (Boolean) -> Unit,
+) : TimePickerState by state {
+    override var hour: Int
+        get() = state.hour
+        set(value) {
+            val missing = !is24hour && value == 0
+            onHourMissing(missing)
+            if (!missing) state.hour = if (is24hour) value else value % 12 + if (isAfternoon) 12 else 0
+        }
 }
 
 @Composable
 fun TimeDialog(
     title: String,
+    state: TimePickerState,
     confirm: String,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
@@ -310,8 +339,10 @@ fun TimeDialog(
     error: Boolean = false,
     enabled: Boolean = true,
     dismiss: String = "Cancel",
-    picker: @Composable () -> Unit,
 ) {
+    var hourMissing by remember { mutableStateOf(false) }
+    // In the minutes, the hour field shows the hour that will be saved.
+    val complete = !hourMissing || state.selection == TimePickerSelectionMode.Minute
     AlertDialog(
         onDismissRequest = onDismiss,
         // Android's usual dialog width squeezes the clock and the number fields a little.
@@ -327,10 +358,10 @@ fun TimeDialog(
                         color = if (error) MaterialTheme.colorScheme.error else Color.Unspecified,
                     )
                 }
-                picker()
+                ClockPicker(state) { hourMissing = it }
             }
         },
-        confirmButton = { TextButton(enabled = enabled, onClick = onConfirm) { Text(confirm) } },
+        confirmButton = { TextButton(enabled = enabled && complete, onClick = onConfirm) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(dismiss) } },
     )
 }
