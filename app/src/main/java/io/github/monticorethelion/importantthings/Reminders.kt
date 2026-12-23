@@ -253,7 +253,7 @@ fun Schedule.nextAfter(now: ZonedDateTime): ZonedDateTime? {
  *
  * Prefs: "at" = when the alarm is set for, "schedule" = the schedule, so the
  * next one can be set the moment one goes off, even offline or after a reboot,
- * "rang" = the day the last one was for.
+ * "rang" = the day the last one was for, "rangAt" = the moment it went off.
  */
 object Digest {
     private const val PREFS = "digest"
@@ -287,9 +287,9 @@ object Digest {
         val now = System.currentTimeMillis()
         val at = prefs.getLong("at", 0L)
         val changed = prefs.getString("schedule", null) != schedule.encode()
-        // A day that is still far off only rang because the clock was ahead, so it gets its check-in after all.
-        // Within 12 hours it did ring: the clock or the zone just went back past midnight.
-        val clockWasAhead = prefs.getLong("rang", -1L) > ZonedDateTime.now().plusHours(12).toLocalDate().toEpochDay()
+        // If the last one went off well after now, the clock was ahead, and that day gets its check-in after all.
+        // Less than 3 hours is a small correction: the day did ring.
+        val clockWasAhead = prefs.getLong("rangAt", 0L) > now + 3 * 3_600_000L
         prefs.edit {
             putString("schedule", schedule.encode())
             if (changed || clockWasAhead) remove("rang")
@@ -324,7 +324,10 @@ object Digest {
         val schedule = decode(prefs.getString("schedule", null))
         val now = ZonedDateTime.now()
         val due = minOf(Instant.ofEpochMilli(prefs.getLong("at", 0L)), now.toInstant())
-        prefs.edit { putLong("rang", due.atZone(now.zone).toLocalDate().toEpochDay()) }
+        prefs.edit {
+            putLong("rang", due.atZone(now.zone).toLocalDate().toEpochDay())
+            putLong("rangAt", now.toInstant().toEpochMilli())
+        }
         val next = schedule?.let { next(context, it, now.plusMinutes(1)) }
         if (next != null) {
             Alarms.set(context, next, pending(context))
