@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.SwipeToDismissBox
@@ -178,6 +179,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
+    var updateLater by rememberSaveable { mutableStateOf<String?>(null) } // hidden until the app starts again, or you ask
     var checkUpdates by remember { mutableLongStateOf(0L) }
     var update by remember { mutableStateOf<Updater.Release?>(null) }
     LaunchedEffect(checkUpdates) {
@@ -239,7 +241,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                             DropdownMenuItem(
                                 text = { Text("Check for updates") },
                                 leadingIcon = { Icon(Icons.Default.Refresh, null) },
-                                onClick = { menuOpen = false; checkUpdates = System.currentTimeMillis() },
+                                onClick = { menuOpen = false; updateLater = null; checkUpdates = System.currentTimeMillis() },
                             )
                             DropdownMenuItem(
                                 text = { Text("Sign out") },
@@ -258,7 +260,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
             snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding().imePadding()) },
         ) { padding ->
             Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
-                update?.let { UpdateBanner(it) }
+                update?.takeIf { it.version != updateLater }?.let { UpdateBanner(it, onLater = { updateLater = it.version }) }
                 ChangesCard(changes) {
                     val at = changes.maxOfOrNull { it.at } ?: System.currentTimeMillis()
                     ChangesSeen.set(context, maxOf(at, System.currentTimeMillis()))
@@ -322,7 +324,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
 }
 
 @Composable
-private fun UpdateBanner(release: Updater.Release) {
+private fun UpdateBanner(release: Updater.Release, onLater: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
@@ -335,8 +337,15 @@ private fun UpdateBanner(release: Updater.Release) {
                 Text("Update available: ${release.version}", fontWeight = FontWeight.Bold)
                 Text(status ?: "Tap Update to install it.", style = MaterialTheme.typography.bodySmall)
             }
+            val idle = status == null || status!!.startsWith("Allow") || status!!.startsWith("Download failed")
+            if (idle) {
+                TextButton(
+                    onClick = onLater,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+                ) { Text("Later") }
+            }
             Button(
-                enabled = status == null || status!!.startsWith("Allow") || status!!.startsWith("Download failed"),
+                enabled = idle,
                 onClick = {
                     if (!Updater.canInstall(context)) {
                         status = "Allow installs from this app, then come back and tap Update again."

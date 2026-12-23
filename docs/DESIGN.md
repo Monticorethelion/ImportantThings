@@ -79,7 +79,8 @@ first; "As many as fit" lists share the rest.
 ## Updates and releases
 
 - On launch (or "Check for updates") the app checks this repo's latest GitHub
-  Release. If it is newer, it shows "Update available"; tapping **Update**
+  Release. If it is newer, it shows "Update available"; **Later**
+  hides it until the app starts again; tapping **Update**
   downloads the APK and opens Android's installer.
 - Releasing: bump `appVersion` in `app/build.gradle.kts` and merge to `main`.
   The **Release** workflow builds a signed APK and publishes `v<version>`.
