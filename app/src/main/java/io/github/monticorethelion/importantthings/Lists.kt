@@ -1211,7 +1211,6 @@ private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
     }
     val text = field.text
     val focus = remember { FocusRequester() }
-    val save = { if (text.isNotBlank()) onSave(text.trim().replace(Regex("\\s*\\n\\s*"), " ")) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit") },
@@ -1220,14 +1219,13 @@ private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
                 value = field,
                 onValueChange = { field = it },
                 label = { Text("Item") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.Sentences),
-                keyboardActions = KeyboardActions(onDone = { save() }),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
             LaunchedEffect(Unit) { focus.requestFocus() }
         },
         confirmButton = {
-            TextButton(enabled = text.isNotBlank(), onClick = { save() }) { Text("Save") }
+            TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trim()) }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
