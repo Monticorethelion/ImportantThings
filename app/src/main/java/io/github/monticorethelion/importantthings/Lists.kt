@@ -99,6 +99,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -498,6 +499,21 @@ private fun ListScreen(
         if (f >= 0 && t >= 0) ordered = ordered.toMutableList().apply { add(t, removeAt(f)) }
     }
 
+    // `ordered` stands still during a drag, so a drop goes into the list as it is by then.
+    val latest by rememberUpdatedState(active)
+    var idsBeforeDrag by remember { mutableStateOf(emptyList<String>()) }
+
+    fun drop(id: String) {
+        val ids = ordered.map { it.id }
+        val dropped = latest.find { it.id == id }
+        ordered = latest
+        if (dropped == null || ids == idsBeforeDrag) return
+        val others = latest - dropped
+        val above = ids.take(ids.indexOf(id)).lastOrNull { a -> others.any { it.id == a } }
+        ordered = others.toMutableList().apply { add(indexOfFirst { it.id == above } + 1, dropped) }
+        repo.reorder(owner, ordered.map { it.id })
+    }
+
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -582,10 +598,13 @@ private fun ListScreen(
                             IconButton(
                                 onClick = {},
                                 modifier = Modifier.draggableHandle(
-                                    onDragStarted = { dragging = true },
+                                    onDragStarted = {
+                                        dragging = true
+                                        idsBeforeDrag = ordered.map { it.id }
+                                    },
                                     onDragStopped = {
                                         dragging = false
-                                        repo.reorder(owner, ordered.map { it.id })
+                                        drop(item.id)
                                     },
                                 ),
                             ) {
