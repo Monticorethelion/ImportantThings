@@ -399,7 +399,7 @@ private fun UpdateBanner(release: Updater.Release, install: UpdateInstall, compa
         Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 8.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
     ) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = if (compact) 8.dp else 16.dp, bottom = 8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = if (compact) 8.dp else 16.dp, bottom = 8.dp)) {
             Column {
                 SectionTitle("Update available: ${release.version}")
                 // Read out when it changes, but not for every percent.
