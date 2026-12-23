@@ -45,7 +45,7 @@ class Messages(val host: SnackbarHostState, private val scope: CoroutineScope) {
     private var job: Job? = null
     private var undos: List<Undoable> = emptyList()
 
-    private class Undoable(val verb: String, val undo: () -> Unit)
+    private class Undoable(val verb: String, val detail: String, val undo: () -> Unit)
 
     fun show(text: String, action: String? = null, onAction: () -> Unit = {}) {
         undos = emptyList()
@@ -55,14 +55,14 @@ class Messages(val host: SnackbarHostState, private val scope: CoroutineScope) {
     /**
      * Something that can be taken back, e.g. [verb] "Deleted". Doing more while Undo
      * is showing adds to it, so one tap takes them all back, latest first.
-     * [detail] follows the item's text, e.g. " until Fri, Dec 25".
+     * [detail] follows the item's text, e.g. " until Fri, Dec 25", and stays if it's true of all of them.
      */
     fun undoable(verb: String, text: String, detail: String = "", undo: () -> Unit) {
-        val all = undos + Undoable(verb, undo)
+        val all = undos + Undoable(verb, detail, undo)
         undos = all
         val message = when {
             all.size == 1 -> "$verb \"${if (text.length > 60) text.take(59).trimEnd() + "…" else text}\"$detail"
-            all.all { it.verb == verb } -> "$verb ${all.size} items"
+            all.all { it.verb == verb } -> "$verb ${all.size} items" + if (all.all { it.detail == detail }) detail else ""
             else -> "Changed ${all.size} items"
         }
         display(message, "Undo") { all.asReversed().forEach { it.undo() } }
