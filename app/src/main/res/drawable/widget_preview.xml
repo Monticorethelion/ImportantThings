@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the phone's widget list shows: two lists, each with a dot, a name and lines of text. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="140dp"
+    android:height="180dp"
+    android:viewportWidth="140"
+    android:viewportHeight="180">
+    <path android:fillColor="#33272B" android:pathData="M20,0h100a20,20 0 0 1 20,20v140a20,20 0 0 1 -20,20h-100a20,20 0 0 1 -20,-20v-140a20,20 0 0 1 20,-20z" />
+    <path android:fillColor="#F58FB0" android:pathData="M16,25a6,6 0 1 0 12,0a6,6 0 1 0 -12,0z" />
+    <path android:fillColor="#F58FB0" android:pathData="M37,21h36a4,4 0 0 1 0,8h-36a4,4 0 0 1 0,-8z" />
+    <path android:fillColor="#F9EEF0" android:pathData="M19,42h92a3,3 0 0 1 0,6h-92a3,3 0 0 1 0,-6z M19,56h74a3,3 0 0 1 0,6h-74a3,3 0 0 1 0,-6z M19,70h84a3,3 0 0 1 0,6h-84a3,3 0 0 1 0,-6z" />
+    <path android:fillColor="#B79CF5" android:pathData="M16,103a6,6 0 1 0 12,0a6,6 0 1 0 -12,0z" />
+    <path android:fillColor="#B79CF5" android:pathData="M37,99h48a4,4 0 0 1 0,8h-48a4,4 0 0 1 0,-8z" />
+    <path android:fillColor="#F9EEF0" android:pathData="M19,120h80a3,3 0 0 1 0,6h-80a3,3 0 0 1 0,-6z M19,134h92a3,3 0 0 1 0,6h-92a3,3 0 0 1 0,-6z M19,148h60a3,3 0 0 1 0,6h-60a3,3 0 0 1 0,-6z" />
+</vector>

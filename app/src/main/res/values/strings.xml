@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">Important Things</string>
-    <string name="widget_both">Your lists at a glance. Long-press → Settings to choose what shows.</string>
+    <string name="widget_both">Your lists at a glance. Long-press the widget, then Settings or the pencil, to choose what shows.</string>
 </resources>

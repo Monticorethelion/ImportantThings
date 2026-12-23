@@ -6,12 +6,16 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
@@ -26,7 +30,6 @@ import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
-import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
@@ -110,17 +113,34 @@ data class WidgetConfig(
     }
 }
 
+/** Behind the "Dark glass" widget. Dark enough for white text on a white wallpaper (7:1). */
+val GLASS_COLOR = Color(0xA6000000)
+
+/**
+ * A person's name on a clear or glass widget. On glass it's a lighter tint of
+ * their color, which stays readable (4.9:1 or better) on any wallpaper.
+ */
+fun nameColor(style: WidgetStyle, color: AccentColor?): Color {
+    val main = color?.main ?: Color(0xFFC9B3FF)
+    return if (style == WidgetStyle.GLASS) lerp(main, Color.White, 0.7f) else main
+}
+
+/** A person's name on the "Solid" widget, whose background follows the phone's theme, not the app's. */
+fun solidNameColor(color: AccentColor?, dark: Boolean): Color =
+    if (dark) lerp(color?.main ?: Color(0xFFC9B3FF), Color.White, 0.25f) else lerp(color?.deep ?: Color(0xFF6A4BC4), Color.Black, 0.05f)
+
 /** A widget Column holds at most 10 children. */
 const val MAX_LINES = 10
 
-/** Lines each shown list gets, and the text size that makes it fit. */
+/** Lines each list gets, and the text size that makes it fit. Lists past the end of [lines] don't fit at all. */
 class WidgetPlan(val fontSize: Float, val lines: List<Int>)
 
 /**
  * Shares the widget's height between the lists:
  *  - lists with a fixed number get that many lines first, in widget order;
  *  - "as many as fit" lists share what's left (round-robin);
- *  - every list keeps at least 1 line; text shrinks a little before items drop.
+ *  - every list keeps at least 1 line; text shrinks a little before items drop;
+ *  - if even that doesn't fit, the last list is left out rather than cut off.
  */
 fun planWidget(sections: List<StoredSection>, config: WidgetConfig, heightDp: Float, fontScale: Float): WidgetPlan {
     val n = sections.size
@@ -144,6 +164,7 @@ fun planWidget(sections: List<StoredSection>, config: WidgetConfig, heightDp: Fl
     }
 
     val sizes = listOf(13f, 12f, 11f).map { it * config.textSize.scale }
+    if (n > 1 && budgetFor(sizes.last()) < n) return planWidget(sections.dropLast(1), config, heightDp, fontScale)
     val font = sizes.firstOrNull { budgetFor(it) >= comfortable.sum() } ?: sizes.last()
     var budget = budgetFor(font)
     val lines = MutableList(n) { 1 }
@@ -197,22 +218,24 @@ class QuickViewWidget : GlanceAppWidget() {
     private fun Content(sections: List<StoredSection>, plan: WidgetPlan, style: WidgetStyle, config: WidgetConfig) {
         val colors = WidgetColors(style)
         val base = GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(20.dp)
-        val withBackground = when (style) {
-            WidgetStyle.CLEAR -> base
-            WidgetStyle.GLASS -> base.background(ColorProvider(day = Color(0x66000000), night = Color(0x66000000)))
-            WidgetStyle.SOLID -> base.background(GlanceTheme.colors.widgetBackground)
+        // Always a drawable, never a color or nothing: a placed widget is updated in place, and after a
+        // color, Android kept that color when the style changed. (They're also round before Android 12.)
+        val background = when (style) {
+            WidgetStyle.CLEAR -> R.drawable.widget_clear
+            WidgetStyle.GLASS -> R.drawable.widget_glass
+            WidgetStyle.SOLID -> R.drawable.widget_solid
         }
         Column(
-            withBackground.padding(horizontal = 14.dp, vertical = 12.dp).clickable(actionStartActivity<MainActivity>()),
+            base.background(ImageProvider(background)).padding(horizontal = 14.dp, vertical = 12.dp).clickable(actionStartActivity<MainActivity>()),
         ) {
             if (sections.isEmpty()) {
                 Text(
-                    if (ListsWidget.hasData) "No lists shown. Long-press → Settings to pick some."
+                    if (ListsWidget.hasData) "No lists shown. Long-press here, then tap Settings or the pencil."
                     else "Open Important Things to load your lists",
                     style = TextStyle(color = colors.text(), fontSize = 13.sp),
                 )
             }
-            sections.forEachIndexed { i, s ->
+            sections.take(plan.lines.size).forEachIndexed { i, s ->
                 if (i > 0) Spacer(GlanceModifier.height(8.dp))
                 Section(s, plan.lines.getOrElse(i) { 1 }, plan.fontSize, config.count(s.key) == FILL, colors)
             }
@@ -232,9 +255,10 @@ class QuickViewWidget : GlanceAppWidget() {
 
         fun name(color: AccentColor?): GlanceColor =
             if (style == WidgetStyle.SOLID) {
-                ColorProvider(day = color?.deep ?: Color(0xFF6A4BC4), night = color?.main ?: Color(0xFFC9B3FF))
+                ColorProvider(day = solidNameColor(color, false), night = solidNameColor(color, true))
             } else {
-                ColorProvider(day = color?.main ?: Color(0xFFC9B3FF), night = color?.main ?: Color(0xFFC9B3FF))
+                val c = nameColor(style, color)
+                ColorProvider(day = c, night = c)
             }
     }
 
@@ -244,7 +268,12 @@ class QuickViewWidget : GlanceAppWidget() {
         Column(GlanceModifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val dot = s.color?.main ?: Color(0xFF9C7BF2)
-                Box(GlanceModifier.size(10.dp).cornerRadius(5.dp).background(ColorProvider(day = dot, night = dot))) {}
+                Image(
+                    ImageProvider(R.drawable.widget_dot),
+                    contentDescription = null,
+                    modifier = GlanceModifier.size(10.dp),
+                    colorFilter = ColorFilter.tint(ColorProvider(day = dot, night = dot)),
+                )
                 Spacer(GlanceModifier.width(6.dp))
                 Text(
                     s.name,

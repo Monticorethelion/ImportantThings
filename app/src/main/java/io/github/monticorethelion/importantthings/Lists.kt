@@ -393,15 +393,6 @@ private fun rememberNow(): Long {
 }
 
 @Composable
-private fun Subtle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
 private fun SwipeBackground(direction: SwipeToDismissBoxValue) {
     val (color, icon, label, align) = when (direction) {
         SwipeToDismissBoxValue.StartToEnd ->

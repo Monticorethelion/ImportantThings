@@ -79,9 +79,12 @@ The menu has Settings, Check for updates, Sign out and the version number.
 ## Widget
 
 One resizable home-screen widget. Long-press it and tap Settings to set, per
-widget: which lists show and in what order, items per list (1 to 10 or "As many
+widget: which lists show and in what order, items per list (1 to 9 or "As many
 as fit"), background (including clear) and text size. Fixed counts get room
-first; "As many as fit" lists share the rest.
+first; "As many as fit" lists share the rest. If there isn't room for a line of
+each list, the last one is left out. A preview stays in view while you
+change things. "Dark glass" is 65% black, so its text is readable on any
+wallpaper.
 
 ## Updates and releases
 
