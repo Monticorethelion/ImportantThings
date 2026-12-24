@@ -330,13 +330,15 @@ private fun UpdateBanner(release: Updater.Release) {
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
+    // A check during a download can find a newer version, but the card stays on the one it's downloading.
+    var downloading by remember { mutableStateOf<Updater.Release?>(null) }
     Card(
         Modifier.fillMaxWidth().padding(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Update available: ${release.version}", fontWeight = FontWeight.Bold)
+                Text("Update available: ${(downloading ?: release).version}", fontWeight = FontWeight.Bold)
                 Text(status ?: "Tap Update to install it.", style = MaterialTheme.typography.bodySmall)
             }
             Button(
@@ -348,6 +350,7 @@ private fun UpdateBanner(release: Updater.Release) {
                         return@Button
                     }
                     scope.launch {
+                        downloading = release
                         status = "Downloading…"
                         try {
                             val apk = Updater.download(context, release.apkUrl) { status = "Downloading $it%" }
@@ -358,6 +361,7 @@ private fun UpdateBanner(release: Updater.Release) {
                         } catch (e: Exception) {
                             status = "Download failed: ${e.message}"
                         }
+                        downloading = null
                     }
                 },
             ) { Text("Update") }
