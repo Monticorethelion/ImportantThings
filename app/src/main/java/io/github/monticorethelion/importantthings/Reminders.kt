@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -44,6 +45,7 @@ object Notify {
     // can't be raised after it exists, hence the new ids.)
     const val PUT_AWAY_CHANNEL = "put_away_alerts"
     const val DIGEST_CHANNEL = "reminder_alerts"
+    const val TIMED_CHANNEL = "timed_reminders"
     const val DIGEST_ID = 1
     private val OLD_CHANNELS = listOf("put_away", "reminders")
 
@@ -58,6 +60,10 @@ object Notify {
             NotificationChannel(DIGEST_CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH)
                 .apply { description = "Your daily, weekly or monthly check-in about an item you belled" }
         )
+        nm.createNotificationChannel(
+            NotificationChannel(TIMED_CHANNEL, "Reminders at a set time", NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = "When you picked a time with an item's bell" }
+        )
     }
 
     fun openAppIntent(context: Context, tab: String? = null): PendingIntent = PendingIntent.getActivity(
@@ -66,6 +72,15 @@ object Notify {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .apply { if (tab != null) putExtra(MainActivity.EXTRA_TAB, tab) },
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** False if notifications are blocked for this app, so nothing would show up. */
+    fun allowed(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    fun openSettings(context: Context) = context.startActivity(
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
 
     @SuppressLint("MissingPermission")
@@ -86,6 +101,7 @@ object Notify {
 object Alarms {
     const val ACTION_DIGEST = "io.github.monticorethelion.importantthings.DIGEST"
     const val ACTION_PUT_AWAY = "io.github.monticorethelion.importantthings.PUT_AWAY"
+    const val ACTION_TIMED = "io.github.monticorethelion.importantthings.TIMED"
 
     fun intent(context: Context, action: String, data: Uri? = null): PendingIntent =
         PendingIntent.getBroadcast(
@@ -128,6 +144,14 @@ object Alarms {
         migrate(context)
         Digest.restore(context)
         PutAwayAlerts.restore(context)
+        TimedReminders.restore(context)
+    }
+
+    /** On sign-out: nothing of that account may ring on this phone any more. */
+    fun clearAll(context: Context) {
+        Digest.clear(context)
+        PutAwayAlerts.clear(context)
+        TimedReminders.clear(context)
     }
 }
 
@@ -135,7 +159,11 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Alarms.ACTION_DIGEST -> Digest.fire(context)
-            Alarms.ACTION_PUT_AWAY -> intent.data?.lastPathSegment?.let { PutAwayAlerts.fire(context, it) }
+            Alarms.ACTION_PUT_AWAY -> intent.data?.lastPathSegment?.let {
+                PutAwayAlerts.fire(context, it)
+                RefreshWorker.runOnce(context) // so the widget shows it again too
+            }
+            Alarms.ACTION_TIMED -> intent.data?.lastPathSegment?.let { TimedReminders.fire(context, it) }
         }
     }
 }
@@ -159,73 +187,114 @@ class BootReceiver : BroadcastReceiver() {
 }
 
 /**
- * "It's back" notifications for put-away items on *your own* list.
- * Each phone sets them for its owner's items whenever the list syncs.
+ * Notifications about single items, each at its own time.
  * Stored as id -> "time|text", so they can be set again after a reboot
  * without going online.
  */
-object PutAwayAlerts {
-    private const val PREFS = "putaway"
+open class ItemAlerts(
+    private val prefsName: String,
+    private val action: String,
+    private val scheme: String,
+    private val channel: String,
+    private val title: String,
+) {
+    private fun prefs(context: Context) = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
     private fun pending(context: Context, id: String) =
-        Alarms.intent(context, Alarms.ACTION_PUT_AWAY, Uri.parse("putaway://item/" + Uri.encode(id)))
+        Alarms.intent(context, action, Uri.parse("$scheme://item/" + Uri.encode(id)))
 
     private fun parse(value: Any?): Pair<Long, String>? {
         val parts = (value as? String)?.split("|", limit = 2) ?: return null
         return (parts[0].toLongOrNull() ?: return null) to parts.getOrElse(1) { "" }
     }
 
-    fun sync(context: Context, items: List<Item>) {
+    /**
+     * Makes the alarms match [wanted] (item -> time). [stillMatters] decides whether an
+     * alert whose time came without the alarm going off should be shown now.
+     */
+    @Synchronized
+    protected fun sync(context: Context, items: List<Item>, wanted: Map<Item, Long>, stillMatters: (Item) -> Boolean) {
         Alarms.migrate(context)
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = prefs(context)
         val now = System.currentTimeMillis()
-        val wanted = items.filter { it.isPutAway(now) }.associateBy { it.id }
-        val stored = prefs.all
+        val wantedIds = wanted.keys.map { it.id }.toSet()
 
-        for ((id, value) in stored) {
-            if (id in wanted) continue
+        for ((id, value) in prefs.all) {
+            if (id in wantedIds) continue
             val (at, text) = parse(value) ?: (0L to "")
             Alarms.cancel(context, pending(context, id))
             prefs.edit { remove(id) }
             // Its time came but the alarm never went off: tell them now.
             val item = items.firstOrNull { it.id == id }
-            if (at in 1..now && item != null && item.isActive(now)) show(context, id, text)
+            if (at in 1..now && item != null && stillMatters(item)) show(context, id, text)
         }
-        for ((id, item) in wanted) {
-            val at = item.putAwayUntil!!.toDate().time
-            val value = "$at|${item.text}"
-            if (stored[id] == value) continue
-            Alarms.set(context, at, pending(context, id))
-            prefs.edit { putString(id, value) }
+        for ((item, at) in wanted) {
+            // Set even if it's unchanged: Android drops alarms when an app is force-stopped.
+            Alarms.set(context, at, pending(context, item.id))
+            prefs.edit { putString(item.id, "$at|${item.label}") }
         }
     }
 
+    @Synchronized
     fun restore(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        for ((id, value) in prefs.all) {
+        for ((id, value) in prefs(context).all) {
             val (at, _) = parse(value) ?: continue
             if (at <= now) fire(context, id) else Alarms.set(context, at, pending(context, id))
         }
     }
 
+    @Synchronized
     fun fire(context: Context, id: String) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = prefs(context)
         val (_, text) = parse(prefs.all[id]) ?: return
         prefs.edit { remove(id) }
         show(context, id, text)
     }
 
+    /** On sign-out: this phone no longer belongs to that account. */
+    @Synchronized
+    fun clear(context: Context) {
+        val prefs = prefs(context)
+        prefs.all.keys.forEach { Alarms.cancel(context, pending(context, it)) }
+        prefs.edit { clear() }
+    }
+
     private fun show(context: Context, id: String, text: String) {
-        val notification = NotificationCompat.Builder(context, Notify.PUT_AWAY_CHANNEL)
+        val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Back on your list")
+            .setContentTitle(title)
             .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(Notify.openAppIntent(context))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .build()
-        Notify.post(context, id.hashCode(), notification)
+        Notify.post(context, "$scheme/$id".hashCode(), notification)
+    }
+}
+
+/**
+ * "It's back" notifications for put-away items on *your own* list.
+ * Each phone sets them for its owner's items whenever the list syncs.
+ */
+object PutAwayAlerts : ItemAlerts("putaway", Alarms.ACTION_PUT_AWAY, "putaway", Notify.PUT_AWAY_CHANNEL, "Back on your list") {
+    fun sync(context: Context, myItems: List<Item>) {
+        val now = System.currentTimeMillis()
+        val wanted = myItems.filter { it.isPutAway(now) && it.closedBy == null }.associateWith { it.putAwayUntil!!.toDate().time }
+        sync(context, myItems, wanted) { it.isActive(now) && it.closedBy == null }
+    }
+}
+
+/**
+ * One-time reminders *you* set with the bell, on either list. They ring only
+ * your phone. Pass the items of both lists: anything missing is cancelled.
+ */
+object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notify.TIMED_CHANNEL, "Reminder") {
+    fun sync(context: Context, allItems: List<Item>, me: String) {
+        val now = System.currentTimeMillis()
+        val wanted = allItems.mapNotNull { item -> item.reminderFor(me, now)?.let { item to it } }.toMap()
+        sync(context, allItems, wanted) { it.endedBy == null && me in it.remindAt }
     }
 }
 
@@ -314,7 +383,7 @@ object Digest {
             prefs.edit { remove("at") }
             return
         }
-        if (at == next && !changed) return
+        // Set even if it's unchanged: Android drops alarms when an app is force-stopped.
         Alarms.set(context, next, pending(context))
         prefs.edit { putLong("at", next) }
     }
@@ -347,6 +416,11 @@ object Digest {
         if (schedule != null && schedule.repeat != Repeat.OFF) DigestWorker.runNow(context, preview = false)
     }
 
+    fun clear(context: Context) {
+        Alarms.cancel(context, pending(context))
+        prefs(context).edit { clear() }
+    }
+
     fun restore(context: Context) {
         val at = prefs(context).getLong("at", 0L)
         when {
@@ -374,6 +448,8 @@ class DigestWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val preview = inputData.getBoolean(PREVIEW, false)
         val ctx = applicationContext
         val me = Firebase.auth.currentUser?.email?.lowercase() ?: return Result.success()
+        // Blocked: it wouldn't show, so don't use up an item's turn either.
+        if (!Notify.allowed(ctx)) return Result.success()
         val repo = Repo()
         return try {
             val allowed = repo.getAllowed()
@@ -413,7 +489,7 @@ class DigestWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
 /**
  * Every half hour (when online): refreshes the home-screen widget and
- * re-checks put-away alerts and the reminder schedule, so changes made on the
+ * re-checks put-away alerts, timed reminders and the check-in schedule, so changes made on the
  * other phone are picked up without opening the app.
  */
 class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -430,16 +506,18 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             if (me !in allowed) return Result.success()
             val partner = allowed.firstOrNull { it != me }
             val mine = repo.getItems(me)
+            val theirs = partner?.let { repo.getItems(it) }.orEmpty()
             val myProfile = repo.getProfile(me)
             if (changes != seen) return Result.retry()
             PutAwayAlerts.sync(ctx, mine)
+            TimedReminders.sync(ctx, mine + theirs, me)
             Digest.sync(ctx, myProfile.schedule)
             seen = changes
             val sections = buildList {
                 add(WidgetSection(LIST_ME, myProfile.name ?: me.substringBefore("@"), myProfile.color, mine))
                 if (partner != null) {
                     val p = repo.getProfile(partner)
-                    add(WidgetSection(LIST_PARTNER, p.name ?: partner.substringBefore("@"), p.color, repo.getItems(partner)))
+                    add(WidgetSection(LIST_PARTNER, p.name ?: partner.substringBefore("@"), p.color, theirs))
                 }
             }
             if (changes != seen) return Result.retry()

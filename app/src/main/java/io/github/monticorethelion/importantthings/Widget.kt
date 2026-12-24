@@ -2,6 +2,9 @@ package io.github.monticorethelion.importantthings
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,6 +39,9 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.glance.unit.ColorProvider as GlanceColor
@@ -45,8 +51,8 @@ const val LIST_PARTNER = "partner"
 
 /** One person's list as the widget shows it. [key] is [LIST_ME] or [LIST_PARTNER]. */
 class WidgetSection(val key: String, val name: String, val color: AccentColor?, items: List<Item>) {
-    private val active = items.filter { it.isActive(System.currentTimeMillis()) }.sortedBy { it.order }
-    val top: List<String> = active.take(TOP_COUNT).map { it.text }
+    private val active = items.filter { it.parent == null && it.isActive(System.currentTimeMillis()) }.sortedBy { it.order }
+    val top: List<String> = active.take(TOP_COUNT).map { if (it.insideOpen > 0) "${it.text} (${it.insideOpen} left)" else it.text }
     val more: Int = (active.size - TOP_COUNT).coerceAtLeast(0)
 
     companion object {
@@ -172,11 +178,14 @@ class QuickViewWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
-        val config = ListsWidget.config(context, appWidgetId)
-        val sections = config.apply(ListsWidget.load(context))
-        val style = config.style ?: LookPrefs.widgetStyle(context)
         val fontScale = context.resources.configuration.fontScale
         provideContent {
+            // Read in here, keyed on the version: while a widget session is still running,
+            // an update only redraws this content and doesn't call provideGlance again.
+            val version by ListsWidget.version.collectAsState()
+            val config = remember(version) { ListsWidget.config(context, appWidgetId) }
+            val sections = remember(version) { config.apply(ListsWidget.load(context)) }
+            val style = config.style ?: LookPrefs.widgetStyle(context)
             GlanceTheme {
                 val plan = planWidget(sections, config, LocalSize.current.height.value, fontScale)
                 Content(sections, plan, style, config)
@@ -285,6 +294,11 @@ object ListsWidget {
     var hasData = false
         private set
 
+    private val _version = MutableStateFlow(0)
+
+    /** Goes up whenever the saved lists or a widget's settings change. */
+    val version: StateFlow<Int> = _version
+
     /** Saves the latest lists and redraws the widgets. */
     suspend fun update(context: Context, sections: List<WidgetSection>, keepPartner: Boolean = false) {
         RefreshWorker.changes++
@@ -315,6 +329,7 @@ object ListsWidget {
     }
 
     suspend fun redrawAll(context: Context) {
+        _version.update { it + 1 }
         QuickViewWidget().updateAll(context)
     }
 
@@ -323,6 +338,7 @@ object ListsWidget {
 
     suspend fun saveConfig(context: Context, appWidgetId: Int, config: WidgetConfig) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("config-$appWidgetId", config.toJson()) }
+        _version.update { it + 1 }
         val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(appWidgetId)
         QuickViewWidget().update(context, glanceId)
     }

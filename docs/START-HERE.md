@@ -5,11 +5,13 @@ their own list of important things, and both of you can see (and edit) both
 lists. It runs on Firebase (free Spark plan, Google sign-in) and is sideloaded;
 it updates itself from this repo's GitHub Releases.
 
-## Current status (2026-12-19)
+## Current status (2026-12-24)
 
-- Live version: **v1.4.0** (released 2026-12-08) on both phones.
-- Working: two lists, Top and Reminders tabs, put away, bell reminders with a
-  scheduled check-in, "What's changed" card, one configurable home-screen
+- Released: **v1.5.1** (2026-12-24: the bell asks "When?", bug fixes). **v1.6.0**
+  (items that are lists) releases when its pull request is merged.
+- Working: two lists, items that open as their own list, Top and Reminders tabs,
+  put away, bell reminders at a set
+  time or in a scheduled check-in, "What's changed" card, one configurable home-screen
   widget, colors and themes, in-app updates.
 - Pull-request test builds now expire after 2 days.
 
@@ -18,7 +20,8 @@ it updates itself from this repo's GitHub Releases.
 1. Check whether the GitHub Actions storage warning is still showing (see
    [BACKLOG](BACKLOG.md#open-questions)).
 2. Decide whether to update the README (feature list and a link here).
-3. Pick the next feature from the [BACKLOG](BACKLOG.md).
+3. Try the new bell, then pick the next feature from the
+   [BACKLOG](BACKLOG.md).
 
 ## Everything else
 
