@@ -1051,7 +1051,9 @@ private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
         title = { Text("Edit") },
         text = { OutlinedTextField(value = text, onValueChange = { text = it }) },
         confirmButton = {
-            TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trim()) }) { Text("Save") }
+            // Without an edit there's nothing to save, and saving could undo the other person's.
+            val opened = rememberSaveable { initial }
+            TextButton(enabled = text.isNotBlank(), onClick = { if (text == opened) onDismiss() else onSave(text.trim()) }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
