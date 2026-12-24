@@ -1043,7 +1043,8 @@ private fun RemindersScreen(
         item(key = "nav-space") { BottomBarSpacer() }
     }
 
-    all.firstOrNull { it.id == bellingId }?.let { item ->
+    LaunchedEffect(all) { if (all.any { it.id == bellingId && it.deleted }) bellingId = null }
+    all.firstOrNull { it.id == bellingId && !it.deleted }?.let { item ->
         key(item.id) { BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null }) }
     }
 }
