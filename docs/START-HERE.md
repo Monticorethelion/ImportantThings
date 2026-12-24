@@ -5,10 +5,11 @@ their own list of important things, and both of you can see (and edit) both
 lists. It runs on Firebase (free Spark plan, Google sign-in) and is sideloaded;
 it updates itself from this repo's GitHub Releases.
 
-## Current status (2026-12-22)
+## Current status (2026-12-24)
 
-- Released: **v1.4.0** (2026-12-08). **v1.5.0** (the bell asks "When?", bug
-  fixes) releases when its pull request is merged.
+- Released: **v1.5.0** (2026-12-24: the bell asks "When?", bug fixes).
+  **v1.5.1** (a fix for leftover edit text) releases when its pull request is
+  merged.
 - Working: two lists, Top and Reminders tabs, put away, bell reminders at a set
   time or in a scheduled check-in, "What's changed" card, one configurable home-screen
   widget, colors and themes, in-app updates.
