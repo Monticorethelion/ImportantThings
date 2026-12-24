@@ -290,7 +290,10 @@ object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notif
         sync(context, allItems, wanted) { !it.done && !it.deleted && me in it.remindAt }
     }
 
-    /** What rang on this phone in the last week: item id -> the time it was set for. */
+    /**
+     * What rang on this phone in the last week: item id -> the time it was set for.
+     * The time is negative if the phone blocked the notification.
+     */
     private fun rung(context: Context) = context.getSharedPreferences("timed_rung", Context.MODE_PRIVATE)
 
     /** Goes up at each ring, so an open Reminders tab shows it right away. */
@@ -298,10 +301,10 @@ object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notif
 
     override fun onShown(context: Context, id: String, at: Long) {
         val rung = rung(context)
-        val old = rung.all.filterValues { (it as Long) < System.currentTimeMillis() - 7 * 86_400_000L }.keys
+        val old = rung.all.filterValues { Math.abs(it as Long) < System.currentTimeMillis() - 7 * 86_400_000L }.keys
         rung.edit {
             old.forEach { remove(it) }
-            putLong(id, at)
+            putLong(id, if (canShow(context)) at else -at)
         }
         rings.intValue++
     }
@@ -309,7 +312,16 @@ object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notif
     /** When [me]'s reminder about [item] rang on this phone, if that still shows under Reminders. */
     fun rangFor(context: Context, item: Item, me: String, now: Long): Long? {
         rings.intValue // read here, so the screen looks again after a ring
-        return item.rangFor(me, now)?.takeIf { it == rung(context).getLong(item.id, 0L) }
+        return item.rangFor(me, now)?.takeIf { it == Math.abs(rung(context).getLong(item.id, 0L)) }
+    }
+
+    /** True if the phone blocked the notification, so [item]'s reminder came due without a sound. */
+    fun wasBlocked(context: Context, item: Item): Boolean = rung(context).getLong(item.id, 0L) < 0
+
+    private fun canShow(context: Context): Boolean {
+        val nm = NotificationManagerCompat.from(context)
+        return nm.areNotificationsEnabled() &&
+            nm.getNotificationChannel(Notify.TIMED_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
     }
 
     override fun clear(context: Context) {

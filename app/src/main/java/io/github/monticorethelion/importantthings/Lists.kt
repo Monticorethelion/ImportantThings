@@ -880,7 +880,7 @@ private fun RemindersScreen(
                     item.reminderFor(me, now)?.let { Subtle("Reminder ${formatDayTime(it)}") }
                     rang(item)?.let {
                         Text(
-                            "Rang ${formatDayTime(it)}",
+                            "${if (TimedReminders.wasBlocked(context, item)) "Was due" else "Rang"} ${formatDayTime(it)}",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
