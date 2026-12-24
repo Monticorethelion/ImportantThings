@@ -519,6 +519,15 @@ private fun ListScreen(
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var bellingId by rememberSaveable { mutableStateOf<String?>(null) }
     var puttingAwayId by rememberSaveable { mutableStateOf<String?>(null) }
+    // If the other person deletes the item, its dialog closes for good, also if they undo it.
+    // Not while the list is still loading: an open dialog comes back after a rotation or a restart.
+    LaunchedEffect(state) {
+        if (state.error != null || state.offline) return@LaunchedEffect
+        val ids = all.map { it.id }
+        if (editingId !in ids) editingId = null
+        if (bellingId !in ids) bellingId = null
+        if (puttingAwayId !in ids) puttingAwayId = null
+    }
 
     /** Saves right away (so leaving the screen can't lose it), then lets the strike-through show for a moment. */
     fun complete(item: Item) {
