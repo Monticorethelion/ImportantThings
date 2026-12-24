@@ -86,7 +86,7 @@ fun InsideCount(item: Item) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(16.dp), tint = color)
         Spacer(Modifier.width(4.dp))
-        Text(insideCount(item), style = MaterialTheme.typography.bodySmall, color = color)
+        Text(insideCount(item), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, color = color)
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Open", Modifier.size(16.dp), tint = color)
     }
 }

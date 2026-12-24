@@ -195,8 +195,8 @@ fun statusLine(item: Item, now: Long, me: String, nameOf: (String) -> String, po
             statusLine(item.closedBy, now, me, nameOf, null).replaceFirstChar { it.lowercase() }
         item.isPutAway(now) ->
             "Put away ${formatDay(item.putAwayAt)}${byWho(item.putAwayBy)} · back ${formatDay(item.putAwayUntil)}"
-        position != null -> "#$position on $list"
-        else -> "On $list"
+        position != null -> "#$position ${if (item.trail.isEmpty()) "on" else "in"} $list"
+        else -> "${if (item.trail.isEmpty()) "On" else "In"} $list"
     }
 }
 
