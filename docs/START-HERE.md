@@ -7,9 +7,10 @@ it updates itself from this repo's GitHub Releases.
 
 ## Current status (2026-12-24)
 
-- Released: **v1.5.0** (2026-12-24: the bell asks "When?", bug fixes). **v1.6.0**
+- Released: **v1.5.1** (2026-12-24: the bell asks "When?", bug fixes). **v1.6.0**
   (items that are lists) releases when its pull request is merged.
-- Working: two lists, items that open as their own list, Top and Reminders tabs, put away, bell reminders at a set
+- Working: two lists, items that open as their own list, Top and Reminders tabs,
+  put away, bell reminders at a set
   time or in a scheduled check-in, "What's changed" card, one configurable home-screen
   widget, colors and themes, in-app updates.
 - Pull-request test builds now expire after 2 days.

@@ -94,6 +94,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -713,13 +714,18 @@ private fun ListScreen(
     }
 
     all.firstOrNull { it.id == editingId }?.let { item ->
-        EditDialog(item.text, onDismiss = { editingId = null }) {
-            repo.setText(owner, item.id, it)
-            editingId = null
+        // Tied to the item, so text saved for one item can't be restored into another's dialog.
+        key(item.id) {
+            EditDialog(item.text, onDismiss = { editingId = null }) {
+                repo.setText(owner, item.id, it)
+                editingId = null
+            }
         }
     }
     all.firstOrNull { it.id == bellingId }?.let { item ->
-        BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null })
+        key(item.id) {
+            BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null })
+        }
     }
     all.firstOrNull { it.id == finishingId }?.let { item ->
         FinishListDialog(item, onDismiss = { finishingId = null }) {
@@ -728,10 +734,12 @@ private fun ListScreen(
         }
     }
     puttingAway?.let { item ->
-        PutAwayDialog(onDismiss = { puttingAway = null }) { until ->
-            repo.putAway(owner, item.id, until, me)
-            puttingAway = null
-            messages.show("Put away until ${formatDay(until)}")
+        key(item.id) {
+            PutAwayDialog(onDismiss = { puttingAway = null }) { until ->
+                repo.putAway(owner, item.id, until, me)
+                puttingAway = null
+                messages.show("Put away until ${formatDay(until)}")
+            }
         }
     }
 }
@@ -947,7 +955,9 @@ private fun RemindersScreen(
     }
 
     all.firstOrNull { it.id == bellingId }?.let { item ->
-        BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null })
+        key(item.id) {
+            BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null })
+        }
     }
 }
 
