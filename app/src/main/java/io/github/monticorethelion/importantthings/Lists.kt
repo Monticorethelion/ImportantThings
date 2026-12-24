@@ -798,19 +798,24 @@ private fun ListScreen(
         item(key = "nav-space") { BottomBarSpacer() }
     }
 
+    // With a key, what you typed or picked for one item can't turn up in the next item's dialog.
     all.firstOrNull { it.id == editingId }?.let { item ->
-        EditDialog(item.text, onDismiss = { editingId = null }) {
-            repo.setText(owner, item.id, it)
-            editingId = null
+        key(item.id) {
+            EditDialog(item.text, onDismiss = { editingId = null }) {
+                repo.setText(owner, item.id, it)
+                editingId = null
+            }
         }
     }
     all.firstOrNull { it.id == bellingId }?.let { item ->
-        BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null })
+        key(item.id) { BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null }) }
     }
     all.firstOrNull { it.id == puttingAwayId }?.let { item ->
-        PutAwayDialog(item.text, mine = owner == me, onDismiss = { puttingAwayId = null }) { until ->
-            putAway(item, until)
-            puttingAwayId = null
+        key(item.id) {
+            PutAwayDialog(item.text, mine = owner == me, onDismiss = { puttingAwayId = null }) { until ->
+                putAway(item, until)
+                puttingAwayId = null
+            }
         }
     }
 }
@@ -1039,7 +1044,7 @@ private fun RemindersScreen(
     }
 
     all.firstOrNull { it.id == bellingId }?.let { item ->
-        BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null })
+        key(item.id) { BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null }) }
     }
 }
 
