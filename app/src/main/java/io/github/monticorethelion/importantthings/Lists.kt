@@ -314,8 +314,12 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                 }
                 tabStates.SaveableStateProvider(tabs[selected].first) {
                     when (tabs[selected].first) {
-                        TAB_ME -> ListScreen(me, myState, me, myProfile?.schedule, nameOf, repo, messages)
-                        TAB_PARTNER -> ListScreen(partner!!, partnerState, me, myProfile?.schedule, nameOf, repo, messages)
+                        TAB_ME -> ListTab(myState, "Your list") { inside, onOpen ->
+                            ListScreen(me, myState, inside, onOpen, me, myProfile?.schedule, nameOf, repo, messages)
+                        }
+                        TAB_PARTNER -> ListTab(partnerState, "$partnerName's list") { inside, onOpen ->
+                            ListScreen(partner!!, partnerState, inside, onOpen, me, myProfile?.schedule, nameOf, repo, messages)
+                        }
                         TAB_TOP -> OverviewScreen(
                             sections = listOfNotNull(
                                 OverviewSection(TAB_ME, myName, myColor, myState),
@@ -438,10 +442,13 @@ private fun BellButton(on: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** The items of a list: the main one, or those inside the item [inside]. [onOpen] opens an item that is a list. */
 @Composable
 private fun ListScreen(
     owner: String,
     state: ListState?,
+    inside: Item?,
+    onOpen: (String) -> Unit,
     me: String,
     schedule: Schedule?,
     nameOf: (String) -> String,
@@ -451,7 +458,7 @@ private fun ListScreen(
     val scope = rememberCoroutineScope()
     val now = rememberNow()
 
-    val all = state?.items.orEmpty().filter { !it.deleted }
+    val all = state?.items.orEmpty().filter { !it.deleted && it.parent == inside?.id }
     val active = all.filter { it.isActive(now) }
     val away = all.filter { it.isPutAway(now) }.sortedBy { it.putAwayUntil }
     val done = all.filter { it.done }.sortedByDescending { it.doneAt }
@@ -476,6 +483,7 @@ private fun ListScreen(
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var bellingId by rememberSaveable { mutableStateOf<String?>(null) }
     var puttingAway by remember { mutableStateOf<Item?>(null) }
+    var finishingId by rememberSaveable { mutableStateOf<String?>(null) }
 
     /** Saves right away (so leaving the screen can't lose it), then lets the strike-through show for a moment. */
     fun complete(item: Item) {
@@ -486,6 +494,16 @@ private fun ListScreen(
             delay(600)
             completingIds = completingIds - item.id
         }
+    }
+
+    /** A list with unfinished items inside asks first. */
+    fun tick(item: Item) {
+        if (item.insideOpen > 0) finishingId = item.id else complete(item)
+    }
+
+    fun toggleList(item: Item) {
+        repo.setIsList(owner, item.id, !item.isList)
+        if (!item.isList) onOpen(item.id)
     }
 
     fun byWho(email: String?) = when {
@@ -519,9 +537,9 @@ private fun ListScreen(
         contentPadding = PaddingValues(bottom = 32.dp),
     ) {
         item(key = "add") {
-            AddRow { text ->
+            AddRow(if (inside == null) "Add something important…" else "Add to this list…") { text ->
                 val order = (state?.items?.maxOfOrNull { it.order } ?: 0.0) + 1
-                repo.add(owner, text, me, order)
+                repo.add(owner, text, me, order, inside?.id)
             }
         }
         state?.error?.let { err ->
@@ -541,8 +559,13 @@ private fun ListScreen(
                 ) {
                     Image(painterResource(R.drawable.illustration_empty), null, Modifier.size(180.dp, 158.dp))
                     Spacer(Modifier.height(12.dp))
-                    Text("All clear!", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                    Subtle("Add something above, or enjoy the calm.")
+                    val fresh = inside != null && all.isEmpty()
+                    Text(
+                        if (fresh) "A new list" else "All clear!",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Subtle(if (fresh) "Add what belongs in it above." else "Add something above, or enjoy the calm.")
                 }
             }
         }
@@ -552,7 +575,7 @@ private fun ListScreen(
                 val swipe = rememberSwipeToDismissBoxState(
                     confirmValueChange = { value ->
                         when (value) {
-                            SwipeToDismissBoxValue.StartToEnd -> complete(item)
+                            SwipeToDismissBoxValue.StartToEnd -> tick(item)
                             SwipeToDismissBoxValue.EndToStart -> puttingAway = item
                             SwipeToDismissBoxValue.Settled -> {}
                         }
@@ -578,20 +601,26 @@ private fun ListScreen(
                             Modifier.fillMaxWidth().alpha(alpha).padding(start = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(checked = completing, onCheckedChange = { complete(item) })
+                            Checkbox(checked = completing, onCheckedChange = { tick(item) })
                             Column(
-                                Modifier.weight(1f).clickable { editingId = item.id }.padding(vertical = 14.dp),
+                                Modifier.weight(1f)
+                                    .clickable { if (item.isList) onOpen(item.id) else editingId = item.id }
+                                    .padding(vertical = 14.dp),
                             ) {
                                 Text(
                                     item.text,
                                     style = MaterialTheme.typography.bodyLarge,
                                     textDecoration = if (completing) TextDecoration.LineThrough else null,
                                 )
+                                if (item.isList) InsideCount(item)
                                 item.reminderFor(me, now)?.let { Subtle("Reminder ${formatDayTime(it)}") }
                                 othersWatching(item)?.let { Subtle(it) }
                             }
                             BellButton(belled(item)) { bellingId = item.id }
                             ItemMenu(
+                                item = item,
+                                onRename = { editingId = item.id },
+                                onToggleList = { toggleList(item) },
                                 onPutAway = { puttingAway = item },
                                 onDelete = { deleteWithUndo(item) },
                             )
@@ -628,8 +657,13 @@ private fun ListScreen(
                             Modifier.fillMaxWidth().padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(Modifier.weight(1f)) {
+                            Column(
+                                Modifier.weight(1f).then(
+                                    if (item.isList) Modifier.clickable { onOpen(item.id) } else Modifier
+                                ),
+                            ) {
                                 Text(item.text)
+                                if (item.isList) InsideCount(item)
                                 Subtle(
                                     "Put away ${formatDay(item.putAwayAt)}${byWho(item.putAwayBy)} · " +
                                         "back ${formatDay(item.putAwayUntil)}"
@@ -666,6 +700,7 @@ private fun ListScreen(
                                     textDecoration = TextDecoration.LineThrough,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (item.isList) Subtle(insideCount(item))
                                 Subtle("Completed ${formatDay(item.doneAt)}${byWho(item.doneBy)}")
                             }
                             IconButton(onClick = { deleteWithUndo(item) }) { Icon(Icons.Default.Delete, "Delete") }
@@ -686,6 +721,12 @@ private fun ListScreen(
     all.firstOrNull { it.id == bellingId }?.let { item ->
         BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null })
     }
+    all.firstOrNull { it.id == finishingId }?.let { item ->
+        FinishListDialog(item, onDismiss = { finishingId = null }) {
+            finishingId = null
+            complete(item)
+        }
+    }
     puttingAway?.let { item ->
         PutAwayDialog(onDismiss = { puttingAway = null }) { until ->
             repo.putAway(owner, item.id, until, me)
@@ -702,7 +743,7 @@ private fun OverviewScreen(sections: List<OverviewSection>, onOpen: (String) -> 
     val now = rememberNow()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
         items(sections, key = { it.tab }) { section ->
-            val items = section.state?.items.orEmpty().filter { !it.deleted }
+            val items = section.state?.items.orEmpty().filter { !it.deleted && it.parent == null }
             val active = items.filter { it.isActive(now) }.sortedBy { it.order }
             val away = items.count { it.isPutAway(now) }
             AccentTheme(section.color) {
@@ -729,7 +770,11 @@ private fun OverviewScreen(sections: List<OverviewSection>, onOpen: (String) -> 
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.width(22.dp),
                                 )
-                                Text(item.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(item.text, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (item.insideOpen > 0) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Subtle("${item.insideOpen} left")
+                                }
                             }
                         }
                         val extra = listOfNotNull(
@@ -872,13 +917,13 @@ private fun RemindersScreen(
                 Column(Modifier.weight(1f)) {
                     Text(
                         item.text,
-                        textDecoration = if (item.deleted || item.done) TextDecoration.LineThrough else null,
+                        textDecoration = if (item.endedBy != null) TextDecoration.LineThrough else null,
                     )
                     item.reminderFor(me, now)?.let { Subtle("Reminder ${formatDayTime(it)}") }
                     Subtle(statusLine(item, now, me, nameOf, positionOf(item, listsByOwner[item.owner].orEmpty(), now)))
                 }
                 BellButton(true) {
-                    if (item.done || item.deleted) repo.setWatching(item.owner, item.id, me, false)
+                    if (item.endedBy != null) repo.setWatching(item.owner, item.id, me, false)
                     else bellingId = item.id
                 }
             }
@@ -1008,7 +1053,7 @@ private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
 }
 
 @Composable
-private fun AddRow(onAdd: (String) -> Unit) {
+private fun AddRow(hint: String, onAdd: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val submit = {
         val t = text.trim()
@@ -1019,7 +1064,7 @@ private fun AddRow(onAdd: (String) -> Unit) {
         TextField(
             value = text,
             onValueChange = { text = it },
-            placeholder = { Text("Add something important…") },
+            placeholder = { Text(hint) },
             singleLine = true,
             shape = MaterialTheme.shapes.extraLarge,
             colors = TextFieldDefaults.colors(
@@ -1040,10 +1085,23 @@ private fun AddRow(onAdd: (String) -> Unit) {
 }
 
 @Composable
-private fun ItemMenu(onPutAway: () -> Unit, onDelete: () -> Unit) {
+private fun ItemMenu(
+    item: Item,
+    onRename: () -> Unit,
+    onToggleList: () -> Unit,
+    onPutAway: () -> Unit,
+    onDelete: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        // Tapping a list opens it, so its name is edited from here.
+        if (item.isList) DropdownMenuItem(text = { Text("Rename…") }, onClick = { open = false; onRename() })
+        if (!item.isList) {
+            DropdownMenuItem(text = { Text("Turn into a list") }, onClick = { open = false; onToggleList() })
+        } else if (item.insideTotal == 0) {
+            DropdownMenuItem(text = { Text("Turn back into an item") }, onClick = { open = false; onToggleList() })
+        }
         DropdownMenuItem(text = { Text("Put away…") }, onClick = { open = false; onPutAway() })
         DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
     }
