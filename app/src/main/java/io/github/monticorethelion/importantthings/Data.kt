@@ -136,8 +136,9 @@ data class Schedule(
 
 data class Profile(val name: String?, val schedule: Schedule, val color: AccentColor? = null)
 
-private val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
-private val dayYearFormat = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
+/** Made anew each time, because a format keeps the language it was made in. */
+private val dayFormat get() = DateTimeFormatter.ofPattern("EEE, MMM d")
+private val dayYearFormat get() = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
 
 /** e.g. "Thu, Dec 24", with the year if it isn't this one. */
 fun formatDay(date: Date): String {
@@ -145,8 +146,8 @@ fun formatDay(date: Date): String {
     return day.format(if (day.year == LocalDate.now().year) dayFormat else dayYearFormat)
 }
 
-private val time12 = DateTimeFormatter.ofPattern("h:mm a")
-private val time24 = DateTimeFormatter.ofPattern("HH:mm")
+private val time12 get() = DateTimeFormatter.ofPattern("h:mm a")
+private val time24 get() = DateTimeFormatter.ofPattern("HH:mm")
 
 /** e.g. "2:00 PM", or "14:00" if the phone uses the 24-hour clock. */
 fun formatTime(context: Context, time: LocalTime): String =
