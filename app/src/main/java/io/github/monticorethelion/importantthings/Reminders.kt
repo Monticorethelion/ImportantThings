@@ -14,6 +14,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -292,6 +293,9 @@ object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notif
     /** What rang on this phone in the last week: item id -> the time it was set for. */
     private fun rung(context: Context) = context.getSharedPreferences("timed_rung", Context.MODE_PRIVATE)
 
+    /** Goes up at each ring, so an open Reminders tab shows it right away. */
+    private val rings = mutableIntStateOf(0)
+
     override fun onShown(context: Context, id: String, at: Long) {
         val rung = rung(context)
         val old = rung.all.filterValues { (it as Long) < System.currentTimeMillis() - 7 * 86_400_000L }.keys
@@ -299,11 +303,14 @@ object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notif
             old.forEach { remove(it) }
             putLong(id, at)
         }
+        rings.intValue++
     }
 
     /** When [me]'s reminder about [item] rang on this phone, if that still shows under Reminders. */
-    fun rangFor(context: Context, item: Item, me: String, now: Long): Long? =
-        item.rangFor(me, now)?.takeIf { it == rung(context).getLong(item.id, 0L) }
+    fun rangFor(context: Context, item: Item, me: String, now: Long): Long? {
+        rings.intValue // read here, so the screen looks again after a ring
+        return item.rangFor(me, now)?.takeIf { it == rung(context).getLong(item.id, 0L) }
+    }
 
     override fun clear(context: Context) {
         super.clear(context)
