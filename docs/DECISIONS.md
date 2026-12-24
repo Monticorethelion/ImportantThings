@@ -56,6 +56,12 @@ approved are in [BACKLOG](BACKLOG.md).
   DECISIONS, BACKLOG), with no email addresses or personal details because the
   repo is public. Where the old notes disagreed with the code, the code wins.
 
+## 2026-12-22
+
+- **The bell asks "When?"**, plus a round of bug fixes: "Go ahead with the bell
+  idea and the bug fixes." A reminder rings only the phone of the person who
+  set it, the item stays visible, and the rotating check-in stays as it was.
+
 ## Standing rules
 
 - Pull requests are merged only when Monti says so in his own words (for
