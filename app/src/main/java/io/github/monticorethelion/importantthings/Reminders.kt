@@ -220,7 +220,7 @@ open class ItemAlerts(
         for ((item, at) in wanted) {
             // Set even if it's unchanged: Android drops alarms when an app is force-stopped.
             Alarms.set(context, at, pending(context, item.id))
-            prefs.edit { putString(item.id, "$at|${item.text}") }
+            prefs.edit { putString(item.id, "$at|${item.label}") }
         }
     }
 
@@ -270,8 +270,8 @@ open class ItemAlerts(
 object PutAwayAlerts : ItemAlerts("putaway", Alarms.ACTION_PUT_AWAY, "putaway", Notify.PUT_AWAY_CHANNEL, "Back on your list") {
     fun sync(context: Context, myItems: List<Item>) {
         val now = System.currentTimeMillis()
-        val wanted = myItems.filter { it.isPutAway(now) }.associateWith { it.putAwayUntil!!.toDate().time }
-        sync(context, myItems, wanted) { it.isActive(now) }
+        val wanted = myItems.filter { it.isPutAway(now) && it.closedBy == null }.associateWith { it.putAwayUntil!!.toDate().time }
+        sync(context, myItems, wanted) { it.isActive(now) && it.closedBy == null }
     }
 }
 
@@ -283,7 +283,7 @@ object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notif
     fun sync(context: Context, allItems: List<Item>, me: String) {
         val now = System.currentTimeMillis()
         val wanted = allItems.mapNotNull { item -> item.reminderFor(me, now)?.let { item to it } }.toMap()
-        sync(context, allItems, wanted) { !it.done && !it.deleted && me in it.remindAt }
+        sync(context, allItems, wanted) { it.endedBy == null && me in it.remindAt }
     }
 }
 

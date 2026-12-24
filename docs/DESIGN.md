@@ -1,6 +1,6 @@
 # Design
 
-How the app works today (v1.5.0). History lives in [DECISIONS](DECISIONS.md).
+How the app works today (v1.6.0). History lives in [DECISIONS](DECISIONS.md).
 
 ## Platform
 
@@ -24,7 +24,9 @@ list to find the other person's tab.
   repeat, time, weekday, day of month). You can only write your own.
 - `lists/{ownerEmail}/items/{id}`: `text`, `order`, who and when for created,
   done, put away (with `putAwayUntil`) and deleted, plus `watchers` (who has
-  it in their check-in) and `remindAt` (each person's own one-time reminder). Deleted items are kept, flagged `deleted`, so reminders can
+  it in their check-in) and `remindAt` (each person's own one-time reminder).
+  An item that is a list has `isList`, and the items inside it are in the same
+  collection with its id as their `parent`. Deleted items are kept, flagged `deleted`, so reminders can
   report on them.
 - Both people can read and write both lists.
 
@@ -43,6 +45,19 @@ On a list you can:
 - Tap the **bell** and choose when to be reminded: in an hour, this evening,
   tomorrow morning, a date and time you pick, or your regular check-in. If the
   check-in is off, it asks for a daily time first.
+
+**An item can be a list of its own**, such as "Clean the house" with a room per
+item. Choose **Turn into a list** in its menu; it opens so you can add to it.
+
+- Tapping it opens it, and Back (or the arrow) returns. It is renamed from its
+  menu. Items inside work like any other, and can be turned into lists too.
+- On the list it shows progress ("2 of 5 done"). Finishing it with unfinished
+  items inside asks first. Finishing everything inside doesn't finish it.
+- Finishing or deleting it takes everything inside along: those items stop
+  reminding, and come back if you restore it.
+- Only an empty list can be turned back into a plain item.
+- The Top tab and the widget show only the main list, with "(3 left)" for a
+  list. Notifications name the list: "Clean the house: Kitchen".
 
 A **"What's changed"** card shows what the *other* person did since you last
 tapped "Got it" (up to the newest change shown): added, completed, put away or deleted items, and put-away

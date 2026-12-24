@@ -37,7 +37,7 @@ private fun Timestamp?.millis(): Long = this?.toDate()?.time ?: 0L
  */
 fun changesSince(items: List<Item>, since: Long, now: Long, me: String, nameOf: (String) -> String): List<Change> {
     fun who(email: String?) = if (email.isNullOrBlank()) "Someone" else nameOf(email)
-    fun listName(item: Item) = if (item.owner == me) "your list" else "${nameOf(item.owner)}'s list"
+    fun inside(item: Item) = if (item.trail.isEmpty()) "" else " in “${item.trail.last()}”"
     fun fresh(t: Timestamp?) = t.millis() in (since + 1)..now
     fun other(email: String?) = !email.isNullOrBlank() && email != me
 
@@ -45,22 +45,22 @@ fun changesSince(items: List<Item>, since: Long, now: Long, me: String, nameOf: 
     for (item in items) {
         val name = "“${item.text}”"
         if (fresh(item.createdAt) && other(item.createdBy)) {
-            out += Change(item.createdAt.millis(), "${who(item.createdBy)} added $name to ${listName(item)}")
+            out += Change(item.createdAt.millis(), "${who(item.createdBy)} added $name to ${placeOf(item, me, nameOf)}")
         }
         if (item.done && fresh(item.doneAt) && other(item.doneBy)) {
-            out += Change(item.doneAt.millis(), "${who(item.doneBy)} completed $name")
+            out += Change(item.doneAt.millis(), "${who(item.doneBy)} completed $name${inside(item)}")
         }
         if (item.isPutAway(now) && fresh(item.putAwayAt) && other(item.putAwayBy)) {
             out += Change(
                 item.putAwayAt.millis(),
-                "${who(item.putAwayBy)} put away $name until ${formatDay(item.putAwayUntil)}",
+                "${who(item.putAwayBy)} put away $name${inside(item)} until ${formatDay(item.putAwayUntil)}",
             )
         }
         if (item.deleted && fresh(item.deletedAt) && other(item.deletedBy)) {
-            out += Change(item.deletedAt.millis(), "${who(item.deletedBy)} deleted $name")
+            out += Change(item.deletedAt.millis(), "${who(item.deletedBy)} deleted $name${inside(item)}")
         }
-        if (!item.done && !item.deleted && fresh(item.putAwayUntil)) {
-            out += Change(item.putAwayUntil.millis(), "$name is back on ${listName(item)}")
+        if (item.endedBy == null && fresh(item.putAwayUntil)) {
+            out += Change(item.putAwayUntil.millis(), "$name is back ${if (item.trail.isEmpty()) "on" else "in"} ${placeOf(item, me, nameOf)}")
         }
     }
     return out.sortedByDescending { it.at }
@@ -120,7 +120,7 @@ fun ChangesCard(changes: List<Change>, onDismiss: () -> Unit) {
 
 /**
  * The daily check-in: one belled item, taking turns so each one comes up.
- * Items that were completed or deleted get one last mention, then drop out.
+ * Items that were completed or deleted (or whose list was) get one last mention, then drop out.
  */
 object CheckIn {
     private const val PREFS = "checkin"
@@ -132,10 +132,11 @@ object CheckIn {
         fun key(item: Item) = item.owner + "/" + item.id
         fun last(item: Item) = prefs.getLong(key(item), 0L)
         val candidates = mine.filter { item ->
+            val ended = item.endedBy
             when {
-                item.deleted -> item.deletedAt.millis() > last(item)
-                item.done -> item.doneAt.millis() > last(item)
-                else -> true
+                ended == null -> true
+                ended.deleted -> ended.deletedAt.millis() > last(item)
+                else -> ended.doneAt.millis() > last(item)
             }
         }
         // Least recently shown first; never shown counts as oldest.
@@ -146,12 +147,13 @@ object CheckIn {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putLong(item.owner + "/" + item.id, now) }
 
     fun message(item: Item, now: Long, me: String, nameOf: (String) -> String, status: String, random: Random = Random): Message {
-        val x = "“${item.text}”"
+        val ended = item.endedBy
+        val x = "“${(ended ?: item).label}”"
         val owner = nameOf(item.owner)
         fun who(email: String?) = if (email == me) "You" else nameOf(email ?: item.owner)
         val title = when {
-            item.deleted -> "${who(item.deletedBy)} removed $x"
-            item.done -> "${who(item.doneBy)} finished $x 🎉"
+            ended?.deleted == true -> "${who(ended.deletedBy)} removed $x"
+            ended != null -> "${who(ended.doneBy)} finished $x 🎉"
             item.isPutAway(now) -> "$x is put away until ${formatDay(item.putAwayUntil)}"
             item.owner == me -> listOf(
                 "How's $x going?",

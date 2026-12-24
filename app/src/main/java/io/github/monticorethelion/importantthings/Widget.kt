@@ -51,8 +51,8 @@ const val LIST_PARTNER = "partner"
 
 /** One person's list as the widget shows it. [key] is [LIST_ME] or [LIST_PARTNER]. */
 class WidgetSection(val key: String, val name: String, val color: AccentColor?, items: List<Item>) {
-    private val active = items.filter { it.isActive(System.currentTimeMillis()) }.sortedBy { it.order }
-    val top: List<String> = active.take(TOP_COUNT).map { it.text }
+    private val active = items.filter { it.parent == null && it.isActive(System.currentTimeMillis()) }.sortedBy { it.order }
+    val top: List<String> = active.take(TOP_COUNT).map { if (it.insideOpen > 0) "${it.text} (${it.insideOpen} left)" else it.text }
     val more: Int = (active.size - TOP_COUNT).coerceAtLeast(0)
 
     companion object {

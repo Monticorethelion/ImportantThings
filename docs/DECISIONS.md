@@ -62,6 +62,13 @@ approved are in [BACKLOG](BACKLOG.md).
   idea and the bug fixes." A reminder rings only the phone of the person who
   set it, the item stays visible, and the rotating check-in stays as it was.
 
+## 2026-12-24
+
+- **An item can be turned into a list**: "ability to turn a list item into a
+  list. Like a "projects" item that includes all the projects we work on. Or a
+  clean the house item". The details in [DESIGN](DESIGN.md) are as built, not
+  separately decided.
+
 ## Standing rules
 
 - Pull requests are merged only when Monti says so in his own words (for
