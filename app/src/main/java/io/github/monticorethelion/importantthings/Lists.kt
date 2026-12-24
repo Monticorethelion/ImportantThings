@@ -288,7 +288,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
 
     // On top of every tab, and scrolling with it, so the list never has to share the screen with them.
     val cards = @Composable {
-        update?.let { UpdateBanner(it, install, short) }
+        (install.release ?: update)?.let { UpdateBanner(it, install, short) }
         ChangesCard(changes, compact = short) {
             // Up to the newest one shown, so a change you haven't seen yet still appears.
             changes.maxOfOrNull { it.at }?.let { ChangesSeen.set(context, it) }

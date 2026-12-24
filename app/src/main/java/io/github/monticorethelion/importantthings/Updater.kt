@@ -132,6 +132,10 @@ class UpdateInstall(
     var busy by mutableStateOf(false)
         private set
 
+    /** What is being downloaded. The card stays on it, also if a check finds a newer version meanwhile. */
+    var release by mutableStateOf<Updater.Release?>(null)
+        private set
+
     /** How far the download is, 0 to 1, or null while that's unknown. */
     var progress by mutableStateOf<Float?>(null)
         private set
@@ -162,6 +166,7 @@ class UpdateInstall(
             return
         }
         busy = true
+        this.release = release
         progress = null
         status = "Downloading…"
         scope.launch {
@@ -184,6 +189,7 @@ class UpdateInstall(
                 status = "Couldn't download the update. Check your connection and tap Update to try again."
             } finally {
                 busy = false
+                this@UpdateInstall.release = null
             }
         }
     }
