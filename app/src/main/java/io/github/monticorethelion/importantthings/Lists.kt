@@ -515,6 +515,13 @@ private fun ListScreen(
         ordered = next
     }
 
+    val tipContext = LocalContext.current
+    var swipeTip by remember { mutableStateOf(LookPrefs.swipeTip(tipContext)) }
+    fun hideSwipeTip() {
+        if (swipeTip) LookPrefs.hideSwipeTip(tipContext)
+        swipeTip = false
+    }
+
     var showAway by rememberSaveable { mutableStateOf(false) }
     var showDone by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -654,6 +661,7 @@ private fun ListScreen(
                 val current by rememberUpdatedState(item) // the swipe state keeps its first callback
                 val swipe = rememberSwipeToDismissBoxState(
                     confirmValueChange = { value ->
+                        if (value != SwipeToDismissBoxValue.Settled) hideSwipeTip()
                         when (value) {
                             SwipeToDismissBoxValue.StartToEnd -> tick(current)
                             SwipeToDismissBoxValue.EndToStart -> puttingAway = current
@@ -724,6 +732,15 @@ private fun ListScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        if (swipeTip && ordered.isNotEmpty()) {
+            item(key = "swipe-tip") {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Subtle("Tip: swipe an item right to finish it, or left to put it away.") }
+                    TextButton(onClick = { hideSwipeTip() }) { Text("Got it") }
                 }
             }
         }
