@@ -513,6 +513,25 @@ private fun ListScreen(
             delay(600)
             completingIds = completingIds - item.id
         }
+        messages.undoable("Finished", item.text) {
+            completingIds = completingIds - item.id
+            repo.restore(item)
+        }
+    }
+
+    fun putAway(item: Item, until: Date) {
+        repo.putAway(owner, item.id, until, me)
+        messages.undoable("Put away", item.text, " until ${formatDay(until)}") { repo.restore(item) }
+    }
+
+    fun bringBack(item: Item) {
+        repo.bringBack(owner, item.id)
+        messages.undoable("Brought back", item.text) { repo.restore(item) }
+    }
+
+    fun reopen(item: Item) {
+        repo.setDone(owner, item.id, false, me)
+        messages.undoable("Back on the list:", item.text) { repo.restore(item) }
     }
 
     /** A list with unfinished items inside asks first. */
@@ -533,7 +552,7 @@ private fun ListScreen(
 
     fun deleteWithUndo(item: Item) {
         repo.delete(owner, item.id, me)
-        messages.deleted(item.text) { repo.undelete(owner, item.id) }
+        messages.undoable("Deleted", item.text) { repo.undelete(owner, item.id) }
     }
 
     fun belled(item: Item) = me in item.watchers || item.reminderFor(me, now) != null
@@ -614,11 +633,12 @@ private fun ListScreen(
         items(ordered, key = { it.id }) { item ->
             ReorderableItem(reorderState, key = item.id) { isDragging ->
                 val completing = item.id in completingIds
+                val current by rememberUpdatedState(item) // the swipe state keeps its first callback
                 val swipe = rememberSwipeToDismissBoxState(
                     confirmValueChange = { value ->
                         when (value) {
-                            SwipeToDismissBoxValue.StartToEnd -> tick(item)
-                            SwipeToDismissBoxValue.EndToStart -> puttingAway = item
+                            SwipeToDismissBoxValue.StartToEnd -> tick(current)
+                            SwipeToDismissBoxValue.EndToStart -> puttingAway = current
                             SwipeToDismissBoxValue.Settled -> {}
                         }
                         false
@@ -717,7 +737,7 @@ private fun ListScreen(
                                         "back ${formatDay(item.putAwayUntil)}"
                                 )
                             }
-                            TextButton(onClick = { repo.bringBack(owner, item.id) }) { Text("Bring back") }
+                            TextButton(onClick = { bringBack(item) }) { Text("Bring back") }
                             BellButton(belled(item)) { bellingId = item.id }
                             IconButton(onClick = { deleteWithUndo(item) }) { Icon(Icons.Default.Delete, "Delete") }
                         }
@@ -741,7 +761,7 @@ private fun ListScreen(
                             Modifier.fillMaxWidth().padding(start = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(checked = true, onCheckedChange = { repo.setDone(owner, item.id, false, me) })
+                            Checkbox(checked = true, onCheckedChange = { reopen(item) })
                             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                                 Text(
                                     item.text,
@@ -783,9 +803,8 @@ private fun ListScreen(
     puttingAway?.let { item ->
         key(item.id) {
             PutAwayDialog(onDismiss = { puttingAway = null }) { until ->
-                repo.putAway(owner, item.id, until, me)
+                putAway(item, until)
                 puttingAway = null
-                messages.show("Put away until ${formatDay(until)}")
             }
         }
     }
@@ -978,8 +997,14 @@ private fun RemindersScreen(
                     Subtle(statusLine(item, now, me, nameOf, positionOf(item, listsByOwner[item.owner].orEmpty(), now)))
                 }
                 BellButton(true) {
-                    if (item.endedBy != null) repo.setWatching(item.owner, item.id, me, false)
-                    else bellingId = item.id
+                    if (item.endedBy != null) {
+                        repo.setWatching(item.owner, item.id, me, false)
+                        messages.undoable("Took", item.text, " out of your check-in") {
+                            repo.setWatching(item.owner, item.id, me, true)
+                        }
+                    } else {
+                        bellingId = item.id
+                    }
                 }
             }
         }
