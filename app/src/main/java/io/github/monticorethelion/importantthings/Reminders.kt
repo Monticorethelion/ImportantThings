@@ -31,10 +31,13 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import java.time.Instant
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object Notify {
     // High-importance channels, so the notification pops up on screen instead of
@@ -108,6 +111,7 @@ object Alarms {
         )
 
     fun set(context: Context, at: Long, pending: PendingIntent) {
+        RefreshWorker.changes++
         val am = context.getSystemService(AlarmManager::class.java)
         if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
@@ -117,6 +121,7 @@ object Alarms {
     }
 
     fun cancel(context: Context, pending: PendingIntent) {
+        RefreshWorker.changes++
         context.getSystemService(AlarmManager::class.java).cancel(pending)
         pending.cancel()
     }
@@ -170,6 +175,12 @@ class BootReceiver : BroadcastReceiver() {
                 Notify.createChannels(context)
                 Alarms.restore(context)
                 RefreshWorker.runOnce(context)
+            }
+            Intent.ACTION_TIMEZONE_CHANGED -> Digest.zoneChanged(context)
+            Intent.ACTION_TIME_CHANGED -> {
+                // Alarms follow the clock by themselves, but WorkManager would wait for the time it saved.
+                WorkManager.getInstance(context).cancelUniqueWork("refresh")
+                RefreshWorker.start(context)
             }
         }
     }
@@ -310,7 +321,8 @@ fun Schedule.nextAfter(now: ZonedDateTime): ZonedDateTime? {
  * items you belled (on either list), taking turns between them.
  *
  * Prefs: "at" = when the alarm is set for, "schedule" = the schedule, so the
- * next one can be set the moment one goes off, even offline or after a reboot.
+ * next one can be set the moment one goes off, even offline or after a reboot,
+ * "rang" = the day the last one was for, "rangAt" = the moment it went off.
  */
 object Digest {
     private const val PREFS = "digest"
@@ -327,20 +339,45 @@ object Digest {
         )
     }
 
+    /**
+     * The next time to ring after [now], but never a second one for the same day:
+     * flying west or setting the clock back brings that time round again.
+     */
+    private fun next(context: Context, schedule: Schedule, now: ZonedDateTime): Long? {
+        val next = schedule.nextAfter(now) ?: return null
+        val again = next.toLocalDate().toEpochDay() == prefs(context).getLong("rang", -1L)
+        return (if (again) schedule.nextAfter(next) else next)?.toInstant()?.toEpochMilli()
+    }
+
     /** Makes the alarm match [schedule]. Never drops a reminder that is due. */
     fun sync(context: Context, schedule: Schedule) {
         Alarms.migrate(context)
         val prefs = prefs(context)
         val now = System.currentTimeMillis()
-        val at = prefs.getLong("at", 0L)
+        var at = prefs.getLong("at", 0L)
         val changed = prefs.getString("schedule", null) != schedule.encode()
-        prefs.edit { putString("schedule", schedule.encode()) }
+        // If the last one went off well after now, the clock was ahead, and that day gets its check-in after all.
+        // Less than 3 hours is a small correction: the day did ring.
+        val clockWasAhead = prefs.getLong("rangAt", 0L) > now + 3 * 3_600_000L
+        prefs.edit {
+            putString("schedule", schedule.encode())
+            if (changed || clockWasAhead) remove("rang")
+        }
+        if (at > now && !changed && (schedule.repeat == Repeat.WEEKLY || schedule.repeat == Repeat.MONTHLY)) {
+            // Flying east can jump over its hour. A day later is soon enough for a daily one, but here it's due now.
+            // Zones are at most 26 hours apart, so the first time after that is the one the alarm was for.
+            val here = schedule.nextAfter(Instant.ofEpochMilli(at).atZone(ZonedDateTime.now().zone).minusHours(26))
+            if (here != null && here.toInstant().toEpochMilli() <= now) {
+                at = here.toInstant().toEpochMilli()
+                prefs.edit { putLong("at", at) }
+            }
+        }
         if (at in 1..now && !changed) {
             // It was due but hasn't gone off (or went off while we weren't looking).
             fire(context)
             return
         }
-        val next = schedule.nextAfter(ZonedDateTime.now())?.toInstant()?.toEpochMilli()
+        val next = next(context, schedule, ZonedDateTime.now())
         if (next == null) {
             Alarms.cancel(context, pending(context))
             prefs.edit { remove("at") }
@@ -351,11 +388,25 @@ object Digest {
         prefs.edit { putLong("at", next) }
     }
 
+    /** The alarm is a moment, so in another time zone it has to move to the same hour there. */
+    fun zoneChanged(context: Context) {
+        val prefs = prefs(context)
+        val schedule = decode(prefs.getString("schedule", null)) ?: return
+        // If it's already due, it is on its way, and syncing would send it twice.
+        if (prefs.getLong("at", 0L) > System.currentTimeMillis()) sync(context, schedule)
+    }
+
     /** The alarm went off: send the reminder and set the next alarm. */
     fun fire(context: Context) {
         val prefs = prefs(context)
         val schedule = decode(prefs.getString("schedule", null))
-        val next = schedule?.nextAfter(ZonedDateTime.now().plusMinutes(1))?.toInstant()?.toEpochMilli()
+        val now = ZonedDateTime.now()
+        val due = minOf(Instant.ofEpochMilli(prefs.getLong("at", 0L)), now.toInstant())
+        prefs.edit {
+            putLong("rang", due.atZone(now.zone).toLocalDate().toEpochDay())
+            putLong("rangAt", now.toInstant().toEpochMilli())
+        }
+        val next = schedule?.let { next(context, it, now.plusMinutes(1)) }
         if (next != null) {
             Alarms.set(context, next, pending(context))
             prefs.edit { putLong("at", next) }
@@ -442,8 +493,12 @@ class DigestWorker(context: Context, params: WorkerParameters) : CoroutineWorker
  * other phone are picked up without opening the app.
  */
 class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
+    // On the main thread, like the app's own syncs, so none can slip in between a check of [changes] and what follows it.
+    override suspend fun doWork(): Result = withContext(Dispatchers.Main) { refresh() }
+
+    private suspend fun refresh(): Result {
         val ctx = applicationContext
+        var seen = changes
         val me = Firebase.auth.currentUser?.email?.lowercase() ?: return Result.success()
         val repo = Repo()
         return try {
@@ -453,9 +508,11 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val mine = repo.getItems(me)
             val theirs = partner?.let { repo.getItems(it) }.orEmpty()
             val myProfile = repo.getProfile(me)
+            if (changes != seen) return Result.retry()
             PutAwayAlerts.sync(ctx, mine)
             TimedReminders.sync(ctx, mine + theirs, me)
             Digest.sync(ctx, myProfile.schedule)
+            seen = changes
             val sections = buildList {
                 add(WidgetSection(LIST_ME, myProfile.name ?: me.substringBefore("@"), myProfile.color, mine))
                 if (partner != null) {
@@ -463,6 +520,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     add(WidgetSection(LIST_PARTNER, p.name ?: partner.substringBefore("@"), p.color, theirs))
                 }
             }
+            if (changes != seen) return Result.retry()
             ListsWidget.update(ctx, sections)
             Result.success()
         } catch (e: Exception) {
@@ -471,6 +529,13 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     }
 
     companion object {
+        /**
+         * Goes up whenever an alarm or the widget is set or cleared. If it moved while a refresh
+         * was reading, what was read may be older than what's set, so the refresh starts over.
+         * Main thread only.
+         */
+        var changes = 0
+
         fun start(context: Context) {
             val request = PeriodicWorkRequestBuilder<RefreshWorker>(30, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

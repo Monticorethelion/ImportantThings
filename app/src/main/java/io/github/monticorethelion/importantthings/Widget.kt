@@ -287,6 +287,10 @@ class QuickViewWidgetReceiver : GlanceAppWidgetReceiver() {
 /** Widget data and per-widget settings. */
 object ListsWidget {
     private const val PREFS = "widget"
+
+    /** Saved, but its redraw hasn't finished. If that was cancelled, the next update draws it. */
+    private var undrawn: String? = null
+
     var hasData = false
         private set
 
@@ -296,22 +300,30 @@ object ListsWidget {
     val version: StateFlow<Int> = _version
 
     /** Saves the latest lists and redraws the widgets. */
-    suspend fun update(context: Context, sections: List<WidgetSection>) {
+    suspend fun update(context: Context, sections: List<WidgetSection>, keepPartner: Boolean = false) {
+        RefreshWorker.changes++
         val json = JSONArray()
-        sections.forEach { s ->
+        val latest = sections.map { StoredSection(it.key, it.name, it.color, it.top, it.more) }
+        // The other person's list hasn't loaded: the widget keeps the one it has.
+        val kept = if (keepPartner) load(context).filter { it.key == LIST_PARTNER } else emptyList()
+        (latest + kept).forEach { s ->
             json.put(
                 JSONObject().put("key", s.key).put("name", s.name).put("color", s.color?.name ?: "")
                     .put("top", JSONArray(s.top)).put("more", s.more)
             )
         }
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getString("data", null) == json.toString()) return
-        prefs.edit { putString("data", json.toString()) }
+        val data = json.toString()
+        if (prefs.getString("data", null) == data && undrawn != data) return
+        undrawn = data
+        prefs.edit { putString("data", data) }
         redrawAll(context)
+        if (undrawn == data) undrawn = null
     }
 
     /** Clears the widget data, e.g. after signing out (settings are kept). */
     suspend fun clear(context: Context) {
+        RefreshWorker.changes++
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove("data") }
         redrawAll(context)
     }

@@ -99,6 +99,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -112,6 +113,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withResumed
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -180,7 +182,8 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                 add(WidgetSection(LIST_PARTNER, partnerName, partnerProfile?.color, it.items))
             }
         }
-        runCatching { ListsWidget.update(context, sections) }
+        val partnerMissing = partner != null && sections.none { it.key == LIST_PARTNER }
+        runCatching { ListsWidget.update(context, sections, keepPartner = partnerMissing) }
     }
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -208,7 +211,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     val selected = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0)
 
     // "What's changed": what the other person did since you last tapped Got it.
-    var changesSeen by remember { mutableLongStateOf(ChangesSeen.get(context)) }
+    var changesSeen by remember { mutableStateOf(ChangesSeen.get(context)) }
     val changesNow = rememberNow()
     val changes = remember(myState, partnerState, changesSeen, changesNow, partnerName) {
         val all = listOfNotNull(myState, partnerState).filter { it.error == null }.flatMap { it.items }
@@ -348,15 +351,18 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
 @Composable
 private fun UpdateBanner(release: Updater.Release) {
     val context = LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
+    // A check during a download can find a newer version, but the card stays on the one it's downloading.
+    var downloading by remember { mutableStateOf<Updater.Release?>(null) }
     Card(
         Modifier.fillMaxWidth().padding(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Update available: ${release.version}", fontWeight = FontWeight.Bold)
+                Text("Update available: ${(downloading ?: release).version}", fontWeight = FontWeight.Bold)
                 Text(status ?: "Tap Update to install it.", style = MaterialTheme.typography.bodySmall)
             }
             Button(
@@ -368,15 +374,18 @@ private fun UpdateBanner(release: Updater.Release) {
                         return@Button
                     }
                     scope.launch {
+                        downloading = release
                         status = "Downloading…"
                         try {
                             val apk = Updater.download(context, release.apkUrl) { status = "Downloading $it%" }
                             status = "Opening installer…"
-                            Updater.install(context, apk)
+                            // Android silently blocks the installer while another app is in front.
+                            lifecycle.withResumed { Updater.install(context, apk) }
                             status = null
                         } catch (e: Exception) {
                             status = "Download failed: ${e.message}"
                         }
+                        downloading = null
                     }
                 },
             ) { Text("Update") }
@@ -384,15 +393,22 @@ private fun UpdateBanner(release: Updater.Release) {
     }
 }
 
-/** Current time, refreshed every minute so put-away items reappear on time. */
+/**
+ * Current time, refreshed as each minute starts and when the app comes back to the front, so put-away items
+ * reappear on time and a reminder that just rang isn't still listed as coming up.
+ */
 @Composable
 private fun rememberNow(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(60_000)
+            delay(60_000 - System.currentTimeMillis() % 60_000)
             now = System.currentTimeMillis()
         }
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        now = System.currentTimeMillis()
+        onPauseOrDispose { }
     }
     return now
 }
@@ -532,6 +548,21 @@ private fun ListScreen(
         if (f >= 0 && t >= 0) ordered = ordered.toMutableList().apply { add(t, removeAt(f)) }
     }
 
+    // `ordered` stands still during a drag, so a drop goes into the list as it is by then.
+    val latest by rememberUpdatedState(active)
+    var idsBeforeDrag by remember { mutableStateOf(emptyList<String>()) }
+
+    fun drop(id: String) {
+        val ids = ordered.map { it.id }
+        val dropped = latest.find { it.id == id }
+        ordered = latest
+        if (dropped == null || ids == idsBeforeDrag) return
+        val others = latest - dropped
+        val above = ids.take(ids.indexOf(id)).lastOrNull { a -> others.any { it.id == a } }
+        ordered = others.toMutableList().apply { add(indexOfFirst { it.id == above } + 1, dropped) }
+        repo.reorder(owner, ordered.map { it.id })
+    }
+
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -628,10 +659,13 @@ private fun ListScreen(
                             IconButton(
                                 onClick = {},
                                 modifier = Modifier.draggableHandle(
-                                    onDragStarted = { dragging = true },
+                                    onDragStarted = {
+                                        dragging = true
+                                        idsBeforeDrag = ordered.map { it.id }
+                                    },
                                     onDragStopped = {
                                         dragging = false
-                                        repo.reorder(owner, ordered.map { it.id })
+                                        drop(item.id)
                                     },
                                 ),
                             ) {
@@ -1037,7 +1071,7 @@ private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
                     Text("at")
                     TextButton(onClick = { pickTime = true }) { Text(timeText) }
                 }
-                schedule.nextAfter(java.time.ZonedDateTime.now())?.let { next ->
+                schedule.nextAfter(Instant.ofEpochMilli(rememberNow()).atZone(ZoneId.systemDefault()))?.let { next ->
                     Subtle("Next: ${formatDay(Date.from(next.toInstant()))} at $timeText")
                 }
                 TextButton(enabled = notificationsOn, onClick = { DigestPreview.sendNow(context) }) { Text("Send me one now") }
@@ -1141,7 +1175,9 @@ private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
         title = { Text("Edit") },
         text = { OutlinedTextField(value = text, onValueChange = { text = it }) },
         confirmButton = {
-            TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trim()) }) { Text("Save") }
+            // Without an edit there's nothing to save, and saving could undo the other person's.
+            val opened = rememberSaveable { initial }
+            TextButton(enabled = text.isNotBlank(), onClick = { if (text == opened) onDismiss() else onSave(text.trim()) }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -1154,10 +1190,11 @@ private fun morningOf(date: LocalDate): Date =
 @Composable
 private fun PutAwayDialog(onDismiss: () -> Unit, onPick: (Date) -> Unit) {
     var pickDate by remember { mutableStateOf(false) }
-    val today = LocalDate.now()
+    // The dialog can stay open past midnight.
+    val today = Instant.ofEpochMilli(rememberNow()).atZone(ZoneId.systemDefault()).toLocalDate()
 
     if (pickDate) {
-        val todayUtc = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val todayUtc by rememberUpdatedState(today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
             selectableDates = object : SelectableDates {
@@ -1168,7 +1205,7 @@ private fun PutAwayDialog(onDismiss: () -> Unit, onPick: (Date) -> Unit) {
             onDismissRequest = onDismiss,
             confirmButton = {
                 TextButton(
-                    enabled = pickerState.selectedDateMillis != null,
+                    enabled = pickerState.selectedDateMillis.let { it != null && it > todayUtc },
                     onClick = {
                         val day = Instant.ofEpochMilli(pickerState.selectedDateMillis!!)
                             .atZone(ZoneOffset.UTC).toLocalDate()
