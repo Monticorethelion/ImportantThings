@@ -53,17 +53,25 @@ object Updater {
         return false
     }
 
+    /** The complete APK from [url]. If this phone already has it, it isn't downloaded again. */
     suspend fun download(context: Context, url: String, onProgress: (Int) -> Unit): File =
         withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+            // Named after its URL, which contains the version, so a newer version never gets an older file.
+            val file = File(dir, "${url.hashCode()}.apk")
+            if (file.exists()) return@withContext file
             dir.listFiles()?.forEach { it.delete() }
-            val file = File(dir, "update.apk")
+            val part = File(dir, "update.part")
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.instanceFollowRedirects = true
+            // Without these a lost connection would leave the download hanging forever.
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 30_000
             try {
+                if (conn.responseCode != 200) throw IOException("GitHub answered ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
-                    file.outputStream().use { output ->
+                    part.outputStream().use { output ->
                         val buf = ByteArray(64 * 1024)
                         var done = 0L
                         var lastPct = -1
@@ -80,11 +88,13 @@ object Updater {
                                 }
                             }
                         }
+                        if (total > 0 && done < total) throw IOException("The download stopped early")
                     }
                 }
             } finally {
                 conn.disconnect()
             }
+            if (!part.renameTo(file)) throw IOException("Couldn't save the update")
             file
         }
 

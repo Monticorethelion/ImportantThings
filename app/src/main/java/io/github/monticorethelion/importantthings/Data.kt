@@ -66,6 +66,13 @@ data class Item(
     /** When [who]'s one-time reminder rings, or null if there is none still to come. */
     fun reminderFor(who: String, now: Long): Long? =
         remindAt[who]?.toDate()?.time?.takeIf { it > now && endedBy == null }
+
+    /**
+     * When [who]'s one-time reminder was due, if that was in the last week and the item is still to do.
+     * It may not have rung, e.g. if the item was done then: see [TimedReminders.rangFor].
+     */
+    fun rangFor(who: String, now: Long): Long? =
+        remindAt[who]?.toDate()?.time?.takeIf { it <= now && now - it < 7 * 86_400_000L && endedBy == null }
 }
 
 private fun DocumentSnapshot.toItem(owner: String) = Item(
@@ -164,7 +171,8 @@ data class Schedule(
 
 data class Profile(val name: String?, val schedule: Schedule, val color: AccentColor? = null)
 
-private val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
+/** Made anew each time, because a format keeps the language it was made in. */
+private val dayFormat get() = DateTimeFormatter.ofPattern("EEE, MMM d")
 
 fun formatDay(date: Date): String = date.toInstant().atZone(ZoneId.systemDefault()).format(dayFormat)
 
@@ -354,6 +362,23 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
 
     fun bringBack(owner: String, id: String) {
         item(owner, id).update("putAwayUntil", null)
+    }
+
+    /**
+     * Undo: puts back whether, when and by whom [item] was finished or put away.
+     * The time of a change that hasn't been sent yet reads as null, so the server sets it then.
+     */
+    fun restore(item: Item) {
+        item(item.owner, item.id).update(
+            mapOf(
+                "done" to item.done,
+                "doneAt" to (item.doneAt ?: if (item.done) FieldValue.serverTimestamp() else null),
+                "doneBy" to item.doneBy,
+                "putAwayUntil" to item.putAwayUntil,
+                "putAwayAt" to (item.putAwayAt ?: if (item.putAwayUntil != null) FieldValue.serverTimestamp() else null),
+                "putAwayBy" to item.putAwayBy,
+            )
+        )
     }
 
     fun delete(owner: String, id: String, by: String) {

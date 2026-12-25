@@ -43,20 +43,29 @@ import java.util.Date
  */
 class Messages(val host: SnackbarHostState, private val scope: CoroutineScope) {
     private var job: Job? = null
-    private var undos: List<() -> Unit> = emptyList()
+    private var undos: List<Undoable> = emptyList()
+
+    private class Undoable(val verb: String, val detail: String, val undo: () -> Unit)
 
     fun show(text: String, action: String? = null, onAction: () -> Unit = {}) {
         undos = emptyList()
         display(text, action, onAction)
     }
 
-    /** Deleting more while Undo is showing adds to it, so one tap restores them all. */
-    fun deleted(text: String, undo: () -> Unit) {
-        val all = undos + undo
+    /**
+     * Something that can be taken back, e.g. [verb] "Deleted". Doing more while Undo
+     * is showing adds to it, so one tap takes them all back, latest first.
+     * [detail] follows the item's text, e.g. " until Fri, Dec 25", and stays if it's true of all of them.
+     */
+    fun undoable(verb: String, text: String, detail: String = "", undo: () -> Unit) {
+        val all = undos + Undoable(verb, detail, undo)
         undos = all
-        display(if (all.size == 1) "Deleted \"$text\"" else "Deleted ${all.size} items", "Undo") {
-            all.forEach { it() }
+        val message = when {
+            all.size == 1 -> "$verb \"${if (text.length > 60) text.take(59).trimEnd() + "…" else text}\"$detail"
+            all.all { it.verb == verb } -> "$verb ${all.size} items" + if (all.all { it.detail == detail }) detail else ""
+            else -> "Changed ${all.size} items"
         }
+        display(message, "Undo") { all.asReversed().forEach { it.undo() } }
     }
 
     private fun display(text: String, action: String?, onAction: () -> Unit) {
@@ -103,6 +112,7 @@ fun BellDialog(
     var day by remember { mutableStateOf(LocalDate.now()) }
     val now = ZonedDateTime.now()
     val current = item.reminderFor(me, now.toInstant().toEpochMilli())
+    val rang = TimedReminders.rangFor(context, item, me, now.toInstant().toEpochMilli())
     val watching = me in item.watchers
 
     fun confirm(text: String) {
@@ -131,7 +141,16 @@ fun BellDialog(
                     if (current != null) {
                         Choice("Cancel the reminder for ${formatDayTime(current)}") {
                             repo.setReminder(item.owner, item.id, me, null)
-                            messages.show("Reminder cancelled")
+                            messages.undoable("Cancelled the reminder for", item.text) {
+                                repo.setReminder(item.owner, item.id, me, Date(current))
+                            }
+                            onDismiss()
+                        }
+                    }
+                    if (rang != null) {
+                        Choice("Clear the reminder from ${formatDayTime(rang)}") {
+                            repo.setReminder(item.owner, item.id, me, null)
+                            messages.show("Reminder cleared")
                             onDismiss()
                         }
                     }
@@ -142,7 +161,9 @@ fun BellDialog(
                     if (watching) {
                         Choice("Remove from my regular check-in") {
                             repo.setWatching(item.owner, item.id, me, false)
-                            messages.show("Removed from your check-in")
+                            messages.undoable("Took", item.text, " out of your check-in") {
+                                repo.setWatching(item.owner, item.id, me, true)
+                            }
                             onDismiss()
                         }
                     } else {

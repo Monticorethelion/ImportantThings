@@ -69,6 +69,13 @@ approved are in [BACKLOG](BACKLOG.md).
   clean the house item". The details in [DESIGN](DESIGN.md) are as built, not
   separately decided.
 
+## 2026-12-25
+
+- **Eight of Remorce's pull requests go in together as v1.7.0** (12, 13, 14, 15,
+  16, 18, 19 and 20), chosen as "All eight that work" after a full check of
+  each. Left out until they fit v1.6.0: 11 (looks and readability) and 17 (open
+  an item from the Reminders tab).
+
 ## Standing rules
 
 - Pull requests are merged only when Monti says so in his own words (for
