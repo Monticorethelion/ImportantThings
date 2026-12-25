@@ -14,6 +14,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -226,7 +227,7 @@ open class ItemAlerts(
             prefs.edit { remove(id) }
             // Its time came but the alarm never went off: tell them now.
             val item = items.firstOrNull { it.id == id }
-            if (at in 1..now && item != null && stillMatters(item)) show(context, id, text)
+            if (at in 1..now && item != null && stillMatters(item)) show(context, id, at, text)
         }
         for ((item, at) in wanted) {
             // Set even if it's unchanged: Android drops alarms when an app is force-stopped.
@@ -247,20 +248,23 @@ open class ItemAlerts(
     @Synchronized
     fun fire(context: Context, id: String) {
         val prefs = prefs(context)
-        val (_, text) = parse(prefs.all[id]) ?: return
+        val (at, text) = parse(prefs.all[id]) ?: return
         prefs.edit { remove(id) }
-        show(context, id, text)
+        show(context, id, at, text)
     }
 
     /** On sign-out: this phone no longer belongs to that account. */
     @Synchronized
-    fun clear(context: Context) {
+    open fun clear(context: Context) {
         val prefs = prefs(context)
         prefs.all.keys.forEach { Alarms.cancel(context, pending(context, it)) }
         prefs.edit { clear() }
     }
 
-    private fun show(context: Context, id: String, text: String) {
+    protected open fun onShown(context: Context, id: String, at: Long) {}
+
+    private fun show(context: Context, id: String, at: Long, text: String) {
+        onShown(context, id, at)
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
@@ -295,6 +299,45 @@ object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notif
         val now = System.currentTimeMillis()
         val wanted = allItems.mapNotNull { item -> item.reminderFor(me, now)?.let { item to it } }.toMap()
         sync(context, allItems, wanted) { it.endedBy == null && me in it.remindAt }
+    }
+
+    /**
+     * What rang on this phone in the last week: item id -> the time it was set for.
+     * The time is negative if the phone blocked the notification.
+     */
+    private fun rung(context: Context) = context.getSharedPreferences("timed_rung", Context.MODE_PRIVATE)
+
+    /** Goes up at each ring, so an open Reminders tab shows it right away. */
+    private val rings = mutableIntStateOf(0)
+
+    override fun onShown(context: Context, id: String, at: Long) {
+        val rung = rung(context)
+        val old = rung.all.filterValues { Math.abs(it as Long) < System.currentTimeMillis() - 7 * 86_400_000L }.keys
+        rung.edit {
+            old.forEach { remove(it) }
+            putLong(id, if (canShow(context)) at else -at)
+        }
+        rings.intValue++
+    }
+
+    /** When [me]'s reminder about [item] rang on this phone, if that still shows under Reminders. */
+    fun rangFor(context: Context, item: Item, me: String, now: Long): Long? {
+        rings.intValue // read here, so the screen looks again after a ring
+        return item.rangFor(me, now)?.takeIf { it == Math.abs(rung(context).getLong(item.id, 0L)) }
+    }
+
+    /** True if the phone blocked the notification, so [item]'s reminder came due without a sound. */
+    fun wasBlocked(context: Context, item: Item): Boolean = rung(context).getLong(item.id, 0L) < 0
+
+    private fun canShow(context: Context): Boolean {
+        val nm = NotificationManagerCompat.from(context)
+        return nm.areNotificationsEnabled() &&
+            nm.getNotificationChannel(Notify.TIMED_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    override fun clear(context: Context) {
+        super.clear(context)
+        rung(context).edit { clear() }
     }
 }
 

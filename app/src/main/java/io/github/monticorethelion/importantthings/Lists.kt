@@ -964,12 +964,15 @@ private fun RemindersScreen(
     repo: Repo,
     messages: Messages,
 ) {
+    val context = LocalContext.current
     val now = rememberNow()
     var bellingId by rememberSaveable { mutableStateOf<String?>(null) }
+    fun rang(item: Item) = TimedReminders.rangFor(context, item, me, now)
     val all = lists.flatMap { it.items }
     val listsByOwner = all.groupBy { it.owner }
-    val mine = all.filter { me in it.watchers || it.reminderFor(me, now) != null }
-        .sortedBy { it.reminderFor(me, now) ?: Long.MAX_VALUE }
+    // What rang comes first and stays a week, so a reminder you swiped away can still be found.
+    val mine = all.filter { me in it.watchers || it.reminderFor(me, now) != null || rang(it) != null }
+        .sortedBy { rang(it) ?: it.reminderFor(me, now) ?: Long.MAX_VALUE }
     val theirs = partner?.let { p -> all.filter { p in it.watchers } }.orEmpty()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
@@ -994,6 +997,14 @@ private fun RemindersScreen(
                         textDecoration = if (item.endedBy != null) TextDecoration.LineThrough else null,
                     )
                     item.reminderFor(me, now)?.let { Subtle("Reminder ${formatDayTime(it)}") }
+                    rang(item)?.let {
+                        Text(
+                            "${if (TimedReminders.wasBlocked(context, item)) "Was due" else "Rang"} ${formatDayTime(it)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Subtle(statusLine(item, now, me, nameOf, positionOf(item, listsByOwner[item.owner].orEmpty(), now)))
                 }
                 BellButton(true) {

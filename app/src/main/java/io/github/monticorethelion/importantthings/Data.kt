@@ -66,6 +66,13 @@ data class Item(
     /** When [who]'s one-time reminder rings, or null if there is none still to come. */
     fun reminderFor(who: String, now: Long): Long? =
         remindAt[who]?.toDate()?.time?.takeIf { it > now && endedBy == null }
+
+    /**
+     * When [who]'s one-time reminder was due, if that was in the last week and the item is still to do.
+     * It may not have rung, e.g. if the item was done then: see [TimedReminders.rangFor].
+     */
+    fun rangFor(who: String, now: Long): Long? =
+        remindAt[who]?.toDate()?.time?.takeIf { it <= now && now - it < 7 * 86_400_000L && endedBy == null }
 }
 
 private fun DocumentSnapshot.toItem(owner: String) = Item(

@@ -88,6 +88,8 @@ The menu has Settings, Check for updates, Sign out and the version number.
   phone of the person who set them. The item stays on the list. Finishing or
   deleting it cancels the reminder; if the other person does that, your phone
   notices at its next sync (about every half hour, or when you open the app).
+  Once it has rung, it stays under Reminders for a week, or until you clear it,
+  set a new one or finish the item.
 - **Check-in**: on your reminder schedule you get one notification about one
   belled item, rotating so the least recently shown comes up next ("How's X
   going?" for your items, "Ask <name> about X" for theirs). It rings at the chosen hour in the phone's current time zone. Completed or deleted items get one last
