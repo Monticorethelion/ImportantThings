@@ -108,7 +108,8 @@ first; "As many as fit" lists share the rest.
 ## Updates and releases
 
 - On launch (or "Check for updates") the app checks this repo's latest GitHub
-  Release. If it is newer, it shows "Update available"; tapping **Update**
+  Release. If it is newer, it shows "Update available"; **Later**
+  hides it until the app starts again; tapping **Update**
   downloads the APK and opens Android's installer.
 - If you leave the app during the download, the installer opens when you come
   back.
