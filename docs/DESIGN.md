@@ -94,7 +94,7 @@ The menu has Settings, Check for updates, Sign out and the version number.
 
 ## Widget
 
-One resizable home-screen widget. Long-press it and tap Settings to set, per
+One resizable home-screen widget. Tapping a list opens it in the app, after you close an edit that is still open. Long-press it and tap Settings to set, per
 widget: which lists show and in what order, items per list (1 to 10 or "As many
 as fit"), background (including clear) and text size. Fixed counts get room
 first; "As many as fit" lists share the rest.
