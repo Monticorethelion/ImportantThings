@@ -740,7 +740,7 @@ private fun ListScreen(
             item(key = "swipe-tip") {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { Subtle("Tip: swipe an item right to finish it, or left to put it away.") }
-                    TextButton(onClick = { hideSwipeTip() }) { Text("Got it") }
+                    TextButton(onClick = { hideSwipeTip() }) { Text("Hide tip") }
                 }
             }
         }
@@ -1224,16 +1224,16 @@ private fun ItemMenu(
     onDelete: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    Box {
-    IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
-    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-        // Tapping a list opens it, so its name is edited from here.
-        if (item.isList) DropdownMenuItem(text = { Text("Rename…") }, onClick = { open = false; onRename() })
-        if (!item.isList) {
-            DropdownMenuItem(text = { Text("Turn into a list") }, onClick = { open = false; onToggleList() })
-        } else if (item.insideTotal == 0) {
-            DropdownMenuItem(text = { Text("Turn back into an item") }, onClick = { open = false; onToggleList() })
-        }
+    Box { // so the menu opens at the button, not at the start of the row
+        IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            // Tapping a list opens it, so its name is edited from here.
+            if (item.isList) DropdownMenuItem(text = { Text("Rename…") }, onClick = { open = false; onRename() })
+            if (!item.isList) {
+                DropdownMenuItem(text = { Text("Turn into a list") }, onClick = { open = false; onToggleList() })
+            } else if (item.insideTotal == 0) {
+                DropdownMenuItem(text = { Text("Turn back into an item") }, onClick = { open = false; onToggleList() })
+            }
             if (position > 0) {
                 DropdownMenuItem(text = { Text("Move to top") }, onClick = { open = false; onMove(0) })
                 DropdownMenuItem(text = { Text("Move up") }, onClick = { open = false; onMove(position - 1) })
@@ -1241,9 +1241,9 @@ private fun ItemMenu(
             if (position < count - 1) {
                 DropdownMenuItem(text = { Text("Move down") }, onClick = { open = false; onMove(position + 1) })
             }
-        DropdownMenuItem(text = { Text("Put away…") }, onClick = { open = false; onPutAway() })
-        DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
-    }
+            DropdownMenuItem(text = { Text("Put away…") }, onClick = { open = false; onPutAway() })
+            DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
+        }
     }
 }
 

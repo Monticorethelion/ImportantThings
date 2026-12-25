@@ -1,6 +1,6 @@
 # Design
 
-How the app works today (v1.6.0). History lives in [DECISIONS](DECISIONS.md).
+How the app works today (v1.7.0). History lives in [DECISIONS](DECISIONS.md).
 
 ## Platform
 
@@ -39,7 +39,7 @@ you've belled, when they'll ring and what has happened to them).
 On a list you can:
 
 - Swipe an item right to finish it, or left to put it away. A tip under the list
-  says so until you've swiped or tapped "Got it".
+  says so until you've swiped or tapped "Hide tip".
 - Add an item ("Add something important…").
 - Reorder by priority by dragging the handle, or with "Move to top", "Move up"
   and "Move down" in the item's menu.

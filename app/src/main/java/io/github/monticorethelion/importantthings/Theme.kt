@@ -74,7 +74,7 @@ object LookPrefs {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("widget", style.name).apply()
     }
 
-    /** Until you've swiped an item, or tapped Got it, the list says that you can. */
+    /** Until you've swiped an item, or tapped Hide tip, the list says that you can. */
     fun swipeTip(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("swipe-tip", true)
 
