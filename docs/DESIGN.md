@@ -60,6 +60,8 @@ item. Choose **Turn into a list** in its menu; it opens so you can add to it.
 - The Top tab and the widget show only the main list, with "(3 left)" for a
   list. Notifications name the list: "Clean the house: Kitchen".
 
+While you edit an item, Back asks before it drops your change.
+
 A **"What's changed"** card shows what the *other* person did since you last
 tapped "Got it" (up to the newest change shown): added, completed, put away or deleted items, and put-away
 items that came back. Your own changes are left out.
