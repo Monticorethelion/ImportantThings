@@ -38,9 +38,14 @@ import androidx.compose.ui.unit.dp
 fun ListTab(
     state: ListState?,
     listName: String,
+    target: String? = null,
     content: @Composable (inside: Item?, onOpen: (String) -> Unit) -> Unit,
 ) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    val wanted = state?.items?.firstOrNull { it.id == target }
+    LaunchedEffect(target, wanted?.parent) {
+        if (wanted != null) openId = wanted.parent
+    }
     val target = state?.items?.firstOrNull { it.id == openId }
     // Just turned into a list, it may not say so yet: then the main list stays up for a moment.
     val open = target?.takeIf { it.isList && it.endedBy == null }

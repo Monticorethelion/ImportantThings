@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -106,6 +107,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -118,6 +120,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
@@ -155,14 +158,22 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     }
 
     var tab by rememberSaveable { mutableStateOf(TAB_ME) }
+    var openItem by rememberSaveable { mutableStateOf<String?>(null) } // the item to scroll to on the list being opened
     var menuOpen by remember { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val myColor = myProfile?.color
     val partnerColor = partnerProfile?.color
 
+    // After jumping from Reminders to an item, Back returns to Reminders.
+    var jumped by rememberSaveable { mutableStateOf(false) }
+    BackHandler(jumped) {
+        jumped = false
+        tab = MainActivity.TAB_REMINDERS
+    }
+
     // A tap on a notification or a widget list opens its tab, also if Settings was open.
     LaunchedEffect(activity?.requestedTab, activity?.editing) {
-        activity?.takeIf { !it.editing }?.let { a -> a.requestedTab?.let { tab = it; showSettings = false; a.requestedTab = null } }
+        activity?.takeIf { !it.editing }?.let { a -> a.requestedTab?.let { tab = it; jumped = false; showSettings = false; a.requestedTab = null } }
     }
 
     // Save my display name so the other phone can label my tab.
@@ -301,7 +312,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                         }
                         Tab(
                             selected = tab == id,
-                            onClick = { tab = id },
+                            onClick = { tab = id; jumped = false },
                             selectedContentColor = MaterialTheme.colorScheme.primary,
                             unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             text = {
@@ -323,11 +334,19 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                 }
                 tabStates.SaveableStateProvider(tabs[selected].first) {
                     when (tabs[selected].first) {
-                        TAB_ME -> ListTab(myState, "Your list") { inside, onOpen ->
-                            ListScreen(me, myState, inside, onOpen, me, myProfile?.schedule, nameOf, repo, messages)
+                        TAB_ME -> ListTab(myState, "Your list", openItem) { inside, onOpen ->
+                            val forHere = openItem?.takeIf { id ->
+                                val w = myState?.items?.firstOrNull { it.id == id }
+                                w == null || w.parent == inside?.id
+                            }
+                            ListScreen(me, myState, inside, onOpen, me, myProfile?.schedule, nameOf, repo, messages, forHere) { openItem = null }
                         }
-                        TAB_PARTNER -> ListTab(partnerState, "$partnerName's list") { inside, onOpen ->
-                            ListScreen(partner!!, partnerState, inside, onOpen, me, myProfile?.schedule, nameOf, repo, messages)
+                        TAB_PARTNER -> ListTab(partnerState, "$partnerName's list", openItem) { inside, onOpen ->
+                            val forHere = openItem?.takeIf { id ->
+                                val w = partnerState?.items?.firstOrNull { it.id == id }
+                                w == null || w.parent == inside?.id
+                            }
+                            ListScreen(partner!!, partnerState, inside, onOpen, me, myProfile?.schedule, nameOf, repo, messages, forHere) { openItem = null }
                         }
                         TAB_TOP -> OverviewScreen(
                             sections = listOfNotNull(
@@ -345,6 +364,11 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                             nameOf = nameOf,
                             repo = repo,
                             messages = messages,
+                            onOpen = { item ->
+                                openItem = item.id
+                                jumped = true
+                                tab = if (item.owner == me) TAB_ME else TAB_PARTNER
+                            },
                         )
                     }
                 }
@@ -491,6 +515,9 @@ private fun ListScreen(
     nameOf: (String) -> String,
     repo: Repo,
     messages: Messages,
+    /** An item to scroll to and point out, once. */
+    target: String?,
+    onTargetShown: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val now = rememberNow()
@@ -602,6 +629,34 @@ private fun ListScreen(
         if (f >= 0 && t >= 0) ordered = ordered.toMutableList().apply { add(t, removeAt(f)) }
     }
 
+    var pointedOut by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(target) {
+        if (target == null) return@LaunchedEffect
+        val row = ordered.indexOfFirst { it.id == target }
+        val awayRow = away.indexOfFirst { it.id == target }
+        if (awayRow >= 0) showAway = true
+        val prefix = 1 + (if (state?.error != null) 1 else 0)
+        val emptyRows = if (state != null && ordered.isEmpty() && state.error == null) 1 else 0
+        val tipRows = if (swipeTip && ordered.isNotEmpty()) 1 else 0
+        // Row 0 is the add field. After the items (or the empty picture) and optional swipe tip comes "Put away".
+        val index = if (row >= 0) prefix + row else if (awayRow >= 0) prefix + emptyRows + ordered.size + tipRows + 1 + awayRow else -1
+        if (index >= 0) {
+            pointedOut = target
+            // Put-away rows are only there after the list has opened them.
+            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > index }
+            listState.scrollToItem(index - 1) // with the row above it still in view
+            // Unless there's no room for both, e.g. with the phone on its side.
+            val view = listState.layoutInfo
+            val shown = view.visibleItemsInfo.any { it.index == index && it.offset + it.size <= view.viewportEndOffset }
+            if (!shown) listState.scrollToItem(index)
+        }
+        onTargetShown()
+    }
+    LaunchedEffect(pointedOut) {
+        delay(2_500)
+        pointedOut = null
+    }
+
     // `ordered` stands still during a drag, so a drop goes into the list as it is by then.
     val latest by rememberUpdatedState(active)
     var idsBeforeDrag by remember { mutableStateOf(emptyList<String>()) }
@@ -684,6 +739,7 @@ private fun ListScreen(
                             else MaterialTheme.colorScheme.surfaceContainerLowest,
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = elevation),
+                        border = if (item.id == pointedOut) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                     ) {
                         Row(
                             Modifier.fillMaxWidth().alpha(alpha).padding(start = 2.dp),
@@ -755,6 +811,7 @@ private fun ListScreen(
                         modifier = Modifier.animateItem().padding(horizontal = 14.dp, vertical = 4.dp),
                         shape = MaterialTheme.shapes.medium,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                        border = if (item.id == pointedOut) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                     ) {
                         Row(
                             Modifier.fillMaxWidth().padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
@@ -998,6 +1055,7 @@ private fun RemindersScreen(
     nameOf: (String) -> String,
     repo: Repo,
     messages: Messages,
+    onOpen: (Item) -> Unit,
 ) {
     val context = LocalContext.current
     val now = rememberNow()
@@ -1026,7 +1084,10 @@ private fun RemindersScreen(
         }
         items(mine, key = { "mine-" + it.owner + it.id }) { item ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+                Column(
+                    Modifier.weight(1f)
+                        .clickable(enabled = item.endedBy == null, onClickLabel = "Show it on the list") { onOpen(item) },
+                ) {
                     Text(
                         item.text,
                         textDecoration = if (item.endedBy != null) TextDecoration.LineThrough else null,
@@ -1063,7 +1124,11 @@ private fun RemindersScreen(
                 )
             }
             items(theirs, key = { "theirs-" + it.owner + it.id }) { item ->
-                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clickable(enabled = item.endedBy == null, onClickLabel = "Show it on the list") { onOpen(item) }
+                        .padding(vertical = 4.dp),
+                ) {
                     Text(item.text)
                     Subtle(statusLine(item, now, me, nameOf, positionOf(item, listsByOwner[item.owner].orEmpty(), now)))
                 }
