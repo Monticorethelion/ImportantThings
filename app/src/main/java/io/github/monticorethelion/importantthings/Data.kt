@@ -48,7 +48,27 @@ data class Item(
     val watchers: List<String>,
     /** One-time reminders: email -> when that person's own phone should ring. */
     val remindAt: Map<String, Timestamp> = emptyMap(),
+    /** The id of the item (a list itself) this one is inside, or null on the main list. */
+    val parent: String? = null,
+    /** Opens as a list of its own. */
+    val isList: Boolean = false,
+    // The rest isn't stored: [linkItems] works it out from the whole list.
+    /** Names of the lists this item is inside, outermost first. */
+    val trail: List<String> = emptyList(),
+    /** The finished or deleted list this item is inside, if any: it's out of sight along with it. */
+    val closedBy: Item? = null,
+    /** How many items are directly inside this one, and how many of those are finished. */
+    val insideTotal: Int = 0,
+    val insideDone: Int = 0,
 ) {
+    val insideOpen: Int get() = insideTotal - insideDone
+
+    /** The name with the list it's inside, for places that don't show where it is. */
+    val label: String get() = if (trail.isEmpty()) text else "${trail.last()}: $text"
+
+    /** What finished or removed this item: itself, or the list it's inside. Null while it's open. */
+    val endedBy: Item? get() = if (done || deleted) this else closedBy
+
     fun isPutAway(now: Long): Boolean =
         !deleted && !done && (putAwayUntil?.toDate()?.time ?: 0L) > now
 
@@ -56,7 +76,14 @@ data class Item(
 
     /** When [who]'s one-time reminder rings, or null if there is none still to come. */
     fun reminderFor(who: String, now: Long): Long? =
-        remindAt[who]?.toDate()?.time?.takeIf { it > now && !done && !deleted }
+        remindAt[who]?.toDate()?.time?.takeIf { it > now && endedBy == null }
+
+    /**
+     * When [who]'s one-time reminder was due, if that was in the last week and the item is still to do.
+     * It may not have rung, e.g. if the item was done then: see [TimedReminders.rangFor].
+     */
+    fun rangFor(who: String, now: Long): Long? =
+        remindAt[who]?.toDate()?.time?.takeIf { it <= now && now - it < 7 * 86_400_000L && endedBy == null }
 }
 
 private const val TAG = "ImportantThings"
@@ -84,7 +111,35 @@ private fun DocumentSnapshot.toItem(owner: String) = Item(
     remindAt = (get("remindAt") as? Map<*, *>).orEmpty().entries.mapNotNull { (who, at) ->
         if (who is String && at is Timestamp) who to at else null
     }.toMap(),
+    parent = getString("parent"),
+    isList = getBoolean("isList") ?: false,
 )
+
+/** Fills in how the items of one person's list are nested. Pass all of them, also deleted ones. */
+fun linkItems(items: List<Item>): List<Item> {
+    val byId = items.associateBy { it.id }
+    val inside = items.filter { !it.deleted && it.parent != null }.groupBy { it.parent }
+
+    /** The lists [item] is inside, innermost first. */
+    fun listsAround(item: Item): List<Item> {
+        val seen = mutableSetOf(item.id)
+        return generateSequence(byId[item.parent]) { byId[it.parent] }.takeWhile { seen.add(it.id) }.toList()
+    }
+    return items.map { item ->
+        val around = listsAround(item)
+        val children = inside[item.id].orEmpty()
+        item.copy(
+            // An item whose list is gone would be out of reach, so it goes on the main list.
+            parent = item.parent?.takeIf { around.isNotEmpty() },
+            // Someone may add to a list just as the other turns it back into an item: keep that in reach.
+            isList = item.isList || children.any { !it.done },
+            trail = around.map { it.text }.reversed(),
+            closedBy = around.lastOrNull { it.done || it.deleted },
+            insideTotal = children.size,
+            insideDone = children.count { it.done },
+        )
+    }
+}
 
 /**
  * Includes deleted items: the UI hides them, reminders still report on them.
@@ -170,20 +225,28 @@ fun statusLine(item: Item, now: Long, me: String, nameOf: (String) -> String, po
         email == me -> " by you"
         else -> " by ${nameOf(email)}"
     }
-    val list = if (item.owner == me) "your list" else "${nameOf(item.owner)}'s list"
+    val list = placeOf(item, me, nameOf)
     return when {
         item.deleted -> "Deleted ${formatDay(item.deletedAt)}${byWho(item.deletedBy)}"
         item.done -> "Completed ${formatDay(item.doneAt)}${byWho(item.doneBy)}"
+        item.closedBy != null -> "In “${item.closedBy.text}”: " +
+            statusLine(item.closedBy, now, me, nameOf, null).replaceFirstChar { it.lowercase() }
         item.isPutAway(now) ->
             "Put away ${formatDay(item.putAwayAt)}${byWho(item.putAwayBy)} · back ${formatDay(item.putAwayUntil)}"
-        position != null -> "#$position on $list"
-        else -> "On $list"
+        position != null -> "#$position ${if (item.trail.isEmpty()) "on" else "in"} $list"
+        else -> "${if (item.trail.isEmpty()) "On" else "In"} $list"
     }
 }
 
-/** 1-based place of [item] among the active items of its list. */
+/** "your list", or "“Clean the house” on your list" for an item inside another one. */
+fun placeOf(item: Item, me: String, nameOf: (String) -> String): String {
+    val list = if (item.owner == me) "your list" else "${nameOf(item.owner)}'s list"
+    return if (item.trail.isEmpty()) list else "“${item.trail.last()}” on $list"
+}
+
+/** 1-based place of [item] among the active items next to it. */
 fun positionOf(item: Item, list: List<Item>, now: Long): Int? =
-    list.filter { it.isActive(now) }.sortedBy { it.order }.indexOfFirst { it.id == item.id }
+    list.filter { it.parent == item.parent && it.isActive(now) }.sortedBy { it.order }.indexOfFirst { it.id == item.id }
         .takeIf { it >= 0 }?.plus(1)
 
 /**
@@ -193,7 +256,10 @@ fun positionOf(item: Item, list: List<Item>, now: Long): Int? =
  *   lists/{ownerEmail}/items/{id} { text, order, createdAt, createdBy, done, doneAt, doneBy,
  *                                   putAwayUntil, putAwayAt, putAwayBy,
  *                                   deleted, deletedAt, deletedBy, watchers[],
- *                                   remindAt{email: time} }
+ *                                   remindAt{email: time}, isList, parent }
+ *
+ * An item can be a list too: the items inside it are in the same collection,
+ * with its id as their `parent`.
  *
  * Deleting only marks an item deleted, so reminders can still say what happened.
  * Writes don't need awaiting: Firestore applies them locally at once and syncs
@@ -234,7 +300,7 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
             if (err != null) {
                 trySend(ListState(last, advice(err)))
             } else if (snap != null) {
-                last = snap.documents.map { it.toItem(owner) }.sortedBy { it.order }
+                last = linkItems(snap.documents.map { it.toItem(owner) }).sortedBy { it.order }
                 trySend(ListState(last, offline = snap.metadata.isFromCache))
             }
         }
@@ -242,7 +308,7 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
     }
 
     suspend fun getItems(owner: String): List<Item> =
-        items(owner).get().await().documents.map { it.toItem(owner) }.sortedBy { it.order }
+        linkItems(items(owner).get().await().documents.map { it.toItem(owner) }).sortedBy { it.order }
 
     /**
      * The allowed accounts. The security rules only let allowed accounts read
@@ -303,7 +369,8 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
             .set(mapOf("schedule" to schedule.toMap()), SetOptions.merge()).reportFailure("save your check-in schedule")
     }
 
-    fun add(owner: String, text: String, by: String, order: Double) {
+    /** [parent] is the id of the item to add it inside, or null for the main list. */
+    fun add(owner: String, text: String, by: String, order: Double, parent: String? = null) {
         items(owner).add(
             mapOf(
                 "text" to text,
@@ -313,12 +380,17 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
                 "done" to false,
                 "deleted" to false,
                 "watchers" to emptyList<String>(),
-            )
+            ) + (if (parent != null) mapOf("parent" to parent) else emptyMap())
         ).reportFailure("add \"$text\"")
     }
 
     fun setText(owner: String, id: String, text: String) {
         item(owner, id).update("text", text).reportFailure("change it to \"$text\"")
+    }
+
+    /** Turns an item into a list, or an empty list back into a plain item. */
+    fun setIsList(owner: String, id: String, isList: Boolean) {
+        item(owner, id).update("isList", isList).reportFailure(if (isList) "turn that into a list" else "turn that back into an item")
     }
 
     fun setDone(owner: String, id: String, done: Boolean, by: String) {
@@ -344,6 +416,23 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
 
     fun bringBack(owner: String, id: String) {
         item(owner, id).update("putAwayUntil", null).reportFailure("bring that item back")
+    }
+
+    /**
+     * Undo: puts back whether, when and by whom [item] was finished or put away.
+     * The time of a change that hasn't been sent yet reads as null, so the server sets it then.
+     */
+    fun restore(item: Item) {
+        item(item.owner, item.id).update(
+            mapOf(
+                "done" to item.done,
+                "doneAt" to (item.doneAt ?: if (item.done) FieldValue.serverTimestamp() else null),
+                "doneBy" to item.doneBy,
+                "putAwayUntil" to item.putAwayUntil,
+                "putAwayAt" to (item.putAwayAt ?: if (item.putAwayUntil != null) FieldValue.serverTimestamp() else null),
+                "putAwayBy" to item.putAwayBy,
+            )
+        ).reportFailure("undo that")
     }
 
     fun delete(owner: String, id: String, by: String) {

@@ -6,6 +6,7 @@ import android.Manifest
 import android.os.Build
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.SwipeToDismissBox
@@ -109,17 +111,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -136,6 +141,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withResumed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -154,7 +160,7 @@ private const val TAB_PARTNER = "partner"
 private const val TAB_TOP = "top"
 
 /** Setting alarms takes several system calls per item. One at a time, so an older list can't win. */
-private val alarmWork = Dispatchers.IO.limitedParallelism(1)
+internal val alarmWork = Dispatchers.IO.limitedParallelism(1)
 
 @Composable
 fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignOut: () -> Unit) {
@@ -188,15 +194,9 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     val myColor = myProfile?.color
     val partnerColor = partnerProfile?.color
 
-    // A tap on a notification opens its tab, also if Settings was open.
-    LaunchedEffect(activity?.requestedTab) {
-        activity?.let { a ->
-            a.requestedTab?.let {
-                tab = it
-                showSettings = false
-                a.requestedTab = null
-            }
-        }
+    // A tap on a notification or a widget list opens its tab, also if Settings was open.
+    LaunchedEffect(activity?.requestedTab, activity?.editing) {
+        activity?.takeIf { !it.editing }?.let { a -> a.requestedTab?.let { tab = it; showSettings = false; a.requestedTab = null } }
     }
 
     // Save my display name so the other phone can label my tab.
@@ -219,7 +219,8 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                 add(WidgetSection(LIST_PARTNER, partnerName, partnerProfile?.color, it.items))
             }
         }
-        runCatching { ListsWidget.update(context, sections) }
+        val partnerMissing = partner != null && sections.none { it.key == LIST_PARTNER }
+        runCatching { ListsWidget.update(context, sections, keepPartner = partnerMissing) }
     }
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -239,6 +240,8 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
         offline = fromPhone
     }
 
+    val owner = LocalActivity.current as androidx.activity.ComponentActivity
+    var updateLater by remember { androidx.lifecycle.ViewModelProvider(owner)[UpdateLater::class.java].version }
     var checkUpdates by remember { mutableLongStateOf(0L) }
     var update by remember { mutableStateOf<Updater.Release?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -262,7 +265,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     val selected = tabs.indexOfFirst { it.first == tab }.coerceAtLeast(0)
 
     // "What's changed": what the other person did since you last tapped Got it.
-    var changesSeen by remember { mutableLongStateOf(ChangesSeen.get(context)) }
+    var changesSeen by remember { mutableStateOf(ChangesSeen.get(context)) }
     val changesNow = rememberNow()
     val changes = remember(myState, partnerState, changesSeen, changesNow, partnerName) {
         val all = listOfNotNull(myState, partnerState).filter { it.error == null }.flatMap { it.items }
@@ -288,7 +291,9 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
 
     // On top of every tab, and scrolling with it, so the list never has to share the screen with them.
     val cards = @Composable {
-        (install.release ?: update)?.let { UpdateBanner(it, install, short) }
+        (install.release ?: update)?.takeIf { install.busy || it.version != updateLater }?.let {
+            UpdateBanner(it, install, short, onLater = { install.forgetRequest(); updateLater = it.version })
+        }
         ChangesCard(changes, compact = short) {
             // Up to the newest one shown, so a change you haven't seen yet still appears.
             changes.maxOfOrNull { it.at }?.let { ChangesSeen.set(context, it) }
@@ -321,7 +326,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                             DropdownMenuItem(
                                 text = { Text("Check for updates") },
                                 leadingIcon = { Icon(Icons.Default.Refresh, null) },
-                                onClick = { menuOpen = false; checkUpdates = System.currentTimeMillis() },
+                                onClick = { menuOpen = false; updateLater = null; checkUpdates = System.currentTimeMillis() },
                             )
                             HorizontalDivider()
                             DropdownMenuItem(
@@ -356,9 +361,12 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                 }
                 tabStates.SaveableStateProvider(tabs[selected].first) {
                     when (tabs[selected].first) {
-                        TAB_ME -> ListScreen(cards, me, myState, me, myProfile?.schedule, nameOf, repo, messages, retry, offline)
-                        TAB_PARTNER ->
-                            ListScreen(cards, partner!!, partnerState, me, myProfile?.schedule, nameOf, repo, messages, retry, offline)
+                        TAB_ME -> ListTab(myState, "Your list") { inside, onOpen ->
+                            ListScreen(cards, me, myState, inside, onOpen, me, myProfile?.schedule, nameOf, repo, messages, retry, offline)
+                        }
+                        TAB_PARTNER -> ListTab(partnerState, "$partnerName's list") { inside, onOpen ->
+                            ListScreen(cards, partner!!, partnerState, inside, onOpen, me, myProfile?.schedule, nameOf, repo, messages, retry, offline)
+                        }
                         TAB_TOP -> OverviewScreen(
                             cards,
                             offline,
@@ -387,8 +395,16 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     }
 }
 
+/**
+ * The version you answered "Later" to. Its card is hidden until the app starts again, or you ask.
+ * A ViewModel, because it survives a rotation but not the end of the app.
+ */
+class UpdateLater : androidx.lifecycle.ViewModel() {
+    val version = mutableStateOf<String?>(null)
+}
+
 @Composable
-private fun UpdateBanner(release: Updater.Release, install: UpdateInstall, compact: Boolean) {
+private fun UpdateBanner(release: Updater.Release, install: UpdateInstall, compact: Boolean, onLater: () -> Unit) {
     // Back from allowing installs: carry on without another tap.
     LifecycleResumeEffect(release) {
         install.resume(release)
@@ -415,20 +431,35 @@ private fun UpdateBanner(release: Updater.Release, install: UpdateInstall, compa
                     if (done == null) LinearProgressIndicator(bar) else LinearProgressIndicator({ done }, bar)
                 }
             }
-            Button(enabled = !install.busy, onClick = { install.start(release) }, modifier = Modifier.align(Alignment.End)) { Text("Update") }
+            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!install.busy) {
+                    TextButton(
+                        onClick = onLater,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+                    ) { Text("Later") }
+                }
+                Button(enabled = !install.busy, onClick = { install.start(release) }) { Text("Update") }
+            }
         }
     }
 }
 
-/** Current time, refreshed every minute so put-away items reappear on time. */
+/**
+ * Current time, refreshed as each minute starts and when the app comes back to the front, so put-away items
+ * reappear on time and a reminder that just rang isn't still listed as coming up.
+ */
 @Composable
 private fun rememberNow(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(60_000)
+            delay(60_000 - System.currentTimeMillis() % 60_000)
             now = System.currentTimeMillis()
         }
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        now = System.currentTimeMillis()
+        onPauseOrDispose { }
     }
     return now
 }
@@ -471,11 +502,14 @@ private fun BellButton(item: String, on: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** The items of a list: the main one, or those inside the item [inside]. [onOpen] opens an item that is a list. */
 @Composable
 private fun ListScreen(
     cards: @Composable () -> Unit,
     owner: String,
     state: ListState?,
+    inside: Item?,
+    onOpen: (String) -> Unit,
     me: String,
     schedule: Schedule?,
     nameOf: (String) -> String,
@@ -494,7 +528,7 @@ private fun ListScreen(
     val scope = rememberCoroutineScope()
     val now = rememberNow()
 
-    val all = remember(state) { state.items.filter { !it.deleted } }
+    val all = remember(state, inside?.id) { state.items.filter { !it.deleted && it.parent == inside?.id } }
     val active = remember(all, now) { all.filter { it.isActive(now) } }
     val away = remember(all, now) { all.filter { it.isPutAway(now) }.sortedBy { it.putAwayUntil } }
     val done = remember(all) { all.filter { it.done }.sortedByDescending { it.doneAt?.toDate()?.time ?: Long.MAX_VALUE } } // no time yet: just now
@@ -514,11 +548,19 @@ private fun ListScreen(
         ordered = next
     }
 
+    val tipContext = LocalContext.current
+    var swipeTip by remember { mutableStateOf(LookPrefs.swipeTip(tipContext)) }
+    fun hideSwipeTip() {
+        if (swipeTip) LookPrefs.hideSwipeTip(tipContext)
+        swipeTip = false
+    }
+
     var showAway by rememberSaveable { mutableStateOf(false) }
     var showDone by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var bellingId by rememberSaveable { mutableStateOf<String?>(null) }
     var puttingAwayId by rememberSaveable { mutableStateOf<String?>(null) }
+    var finishingId by rememberSaveable { mutableStateOf<String?>(null) }
     // If the other person deletes the item, its dialog closes for good, also if they undo it.
     // Not while the list is still loading: an open dialog comes back after a rotation or a restart.
     LaunchedEffect(state) {
@@ -527,6 +569,7 @@ private fun ListScreen(
         if (editingId !in ids) editingId = null
         if (bellingId !in ids) bellingId = null
         if (puttingAwayId !in ids) puttingAwayId = null
+        if (finishingId !in ids) finishingId = null
     }
 
     /** Saves right away (so leaving the screen can't lose it), then lets the strike-through show for a moment. */
@@ -538,11 +581,35 @@ private fun ListScreen(
             delay(600)
             completingIds = completingIds - item.id
         }
+        messages.undoable("Finished", item.text) {
+            completingIds = completingIds - item.id
+            repo.restore(item)
+        }
     }
 
     fun putAway(item: Item, until: Date) {
         repo.putAway(owner, item.id, until, me)
-        messages.show("Put away until ${formatDay(until)}")
+        messages.undoable("Put away", item.text, " until ${formatDay(until)}") { repo.restore(item) }
+    }
+
+    fun bringBack(item: Item) {
+        repo.bringBack(owner, item.id)
+        messages.undoable("Brought back", item.text) { repo.restore(item) }
+    }
+
+    fun reopen(item: Item) {
+        repo.setDone(owner, item.id, false, me)
+        messages.undoable("Back on the list:", item.text) { repo.restore(item) }
+    }
+
+    /** A list with unfinished items inside asks first. */
+    fun tick(item: Item) {
+        if (item.insideOpen > 0) finishingId = item.id else complete(item)
+    }
+
+    fun toggleList(item: Item) {
+        repo.setIsList(owner, item.id, !item.isList)
+        if (!item.isList) onOpen(item.id)
     }
 
     fun byWho(email: String?) = when {
@@ -553,7 +620,7 @@ private fun ListScreen(
 
     fun deleteWithUndo(item: Item) {
         repo.delete(owner, item.id, me)
-        messages.deleted(item.text) { repo.undelete(owner, item.id) }
+        messages.undoable("Deleted", item.text) { repo.undelete(owner, item.id) }
     }
 
     fun belled(item: Item) = me in item.watchers || item.reminderFor(me, now) != null
@@ -573,13 +640,28 @@ private fun ListScreen(
         if (f >= 0 && t >= 0) ordered = ordered.toMutableList().apply { add(t, removeAt(f)) }
     }
 
-    /** Moves an item without dragging, for screen readers and switch access. */
+    /** Moves an item without dragging, from the item menu or screen reader actions. */
     fun move(item: Item, to: Int): Boolean {
         val from = ordered.indexOfFirst { it.id == item.id }
         if (from < 0 || to !in ordered.indices || from == to) return false
         ordered = ordered.toMutableList().apply { add(to, removeAt(from)) }
         repo.reorder(owner, ordered.map { it.id })
         return true
+    }
+
+    // `ordered` stands still during a drag, so a drop goes into the list as it is by then.
+    val latest by rememberUpdatedState(active)
+    var idsBeforeDrag by remember { mutableStateOf(emptyList<String>()) }
+
+    fun drop(id: String) {
+        val ids = ordered.map { it.id }
+        val dropped = latest.find { it.id == id }
+        ordered = latest
+        if (dropped == null || ids == idsBeforeDrag) return
+        val others = latest - dropped
+        val above = ids.take(ids.indexOf(id)).lastOrNull { a -> others.any { it.id == a } }
+        ordered = others.toMutableList().apply { add(indexOfFirst { it.id == above } + 1, dropped) }
+        repo.reorder(owner, ordered.map { it.id })
     }
 
     /** True if an item added to the end of the list shows up without scrolling. */
@@ -592,7 +674,6 @@ private fun ListScreen(
     // The four controls and margins take 226 dp. If that leaves too little for the text, they go under it.
     val configuration = LocalConfiguration.current
     val stacked = (configuration.screenWidthDp - 226) / configuration.fontScale < 115
-
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -602,10 +683,10 @@ private fun ListScreen(
             item(key = "add") {
                 // In one item with the field: a card that arrives later would otherwise appear above the screen.
                 Column(Modifier.padding(horizontal = MARGIN)) { cards() }
-                AddRow { text ->
+                AddRow(if (inside == null) "Add something important…" else "Add to this list…") { text ->
                     val order = (state.items.maxOfOrNull { it.order } ?: 0.0) + 1
                     if (!endInView()) messages.note("Added at the bottom, as #${ordered.size + 1}")
-                    repo.add(owner, text, me, order)
+                    repo.add(owner, text, me, order, inside?.id)
                 }
             }
         } else {
@@ -627,20 +708,26 @@ private fun ListScreen(
                 ) {
                     Illustration(Modifier.size(180.dp, 158.dp))
                     Spacer(Modifier.height(12.dp))
-                    Text("All clear!", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                    Subtle("Add something above, or enjoy the calm.")
+                    val fresh = inside != null && all.isEmpty()
+                    Text(
+                        if (fresh) "A new list" else "All clear!",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Subtle(if (fresh) "Add what belongs in it above." else "Add something above, or enjoy the calm.")
                 }
             }
         }
         items(ordered, key = { it.id }) { item ->
             ReorderableItem(reorderState, key = item.id) { isDragging ->
                 val completing = item.id in completingIds
-                val latest by rememberUpdatedState(item) // the swipe keeps the first callback it was given
+                val current by rememberUpdatedState(item) // the swipe state keeps its first callback
                 val swipe = rememberSwipeToDismissBoxState(
                     confirmValueChange = { value ->
+                        if (value != SwipeToDismissBoxValue.Settled) hideSwipeTip()
                         when (value) {
-                            SwipeToDismissBoxValue.StartToEnd -> complete(latest)
-                            SwipeToDismissBoxValue.EndToStart -> puttingAwayId = latest.id
+                            SwipeToDismissBoxValue.StartToEnd -> tick(current)
+                            SwipeToDismissBoxValue.EndToStart -> puttingAwayId = current.id
                             SwipeToDismissBoxValue.Settled -> {}
                         }
                         false
@@ -649,7 +736,12 @@ private fun ListScreen(
                 val controls = @Composable {
                     BellButton(item.text, belled(item)) { bellingId = item.id }
                     ItemMenu(
-                        item.text,
+                        item = item,
+                        position = ordered.indexOfFirst { it.id == item.id },
+                        count = ordered.size,
+                        onMove = { to -> move(item, to) },
+                        onRename = { editingId = item.id },
+                        onToggleList = { toggleList(item) },
                         onPutAway = { puttingAwayId = item.id },
                         onDelete = { deleteWithUndo(item) },
                     )
@@ -657,12 +749,13 @@ private fun ListScreen(
                         Modifier.draggableHandle(
                             onDragStarted = {
                                 dragging = true
+                                idsBeforeDrag = ordered.map { it.id }
                                 haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                             },
                             onDragStopped = {
                                 dragging = false
                                 haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
-                                repo.reorder(owner, ordered.map { it.id })
+                                drop(item.id)
                             },
                         ).size(48.dp).semantics {
                             contentDescription = "Drag to reorder ${item.text}"
@@ -700,17 +793,22 @@ private fun ListScreen(
                             ) {
                                 Checkbox(
                                     checked = completing,
-                                    onCheckedChange = { complete(item) },
+                                    onCheckedChange = { tick(item) },
                                     modifier = Modifier.semantics { contentDescription = item.text },
                                 )
                                 Column(
-                                    Modifier.weight(1f).clickable(onClickLabel = "Edit") { editingId = item.id }.padding(vertical = 14.dp),
+                                    Modifier.weight(1f)
+                                        .clickable(onClickLabel = if (item.isList) "Open list" else "Edit") {
+                                            if (item.isList) onOpen(item.id) else editingId = item.id
+                                        }
+                                        .padding(vertical = 14.dp),
                                 ) {
                                     Text(
                                         item.text,
                                         style = MaterialTheme.typography.bodyLarge,
                                         textDecoration = if (completing) TextDecoration.LineThrough else null,
                                     )
+                                    if (item.isList) InsideCount(item)
                                     item.reminderFor(me, now)?.let { Subtle("Reminder ${formatDayTime(context, it)}") }
                                     checkIns(item)?.let { Subtle(it) }
                                 }
@@ -721,6 +819,15 @@ private fun ListScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        if (swipeTip && ordered.isNotEmpty()) {
+            item(key = "swipe-tip") {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Subtle("Tip: swipe an item right to finish it, or left to put it away.") }
+                    TextButton(onClick = { hideSwipeTip() }) { Text("Hide tip") }
                 }
             }
         }
@@ -738,15 +845,20 @@ private fun ListScreen(
                     ) {
                         // The buttons go under the text, which would otherwise get only a third of the width.
                         Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                            Column(Modifier.padding(horizontal = 16.dp)) {
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .then(if (item.isList) Modifier.clickable(onClickLabel = "Open list") { onOpen(item.id) } else Modifier)
+                                    .padding(horizontal = 16.dp),
+                            ) {
                                 Text(item.text, style = MaterialTheme.typography.bodyLarge)
+                                if (item.isList) InsideCount(item)
                                 Subtle(
                                     "Put away ${formatDay(item.putAwayAt)}${byWho(item.putAwayBy)} · " +
                                         "back ${formatDay(item.putAwayUntil)}"
                                 )
                             }
                             Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { repo.bringBack(owner, item.id) }) { Text("Bring back") }
+                                TextButton(onClick = { bringBack(item) }) { Text("Bring back") }
                                 Spacer(Modifier.weight(1f))
                                 BellButton(item.text, belled(item)) { bellingId = item.id }
                                 IconButton(onClick = { deleteWithUndo(item) }) {
@@ -776,7 +888,7 @@ private fun ListScreen(
                         ) {
                             Checkbox(
                                 checked = true,
-                                onCheckedChange = { repo.setDone(owner, item.id, false, me) },
+                                onCheckedChange = { reopen(item) },
                                 modifier = Modifier.semantics { contentDescription = item.text },
                             )
                             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
@@ -785,6 +897,7 @@ private fun ListScreen(
                                     textDecoration = TextDecoration.LineThrough,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (item.isList) Subtle(insideCount(item))
                                 Subtle("Completed ${formatDay(item.doneAt)}${byWho(item.doneBy)}")
                             }
                             IconButton(onClick = { deleteWithUndo(item) }) {
@@ -809,6 +922,12 @@ private fun ListScreen(
     }
     all.firstOrNull { it.id == bellingId }?.let { item ->
         key(item.id) { BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null }) }
+    }
+    all.firstOrNull { it.id == finishingId }?.let { item ->
+        FinishListDialog(item, onDismiss = { finishingId = null }) {
+            finishingId = null
+            complete(item)
+        }
     }
     all.firstOrNull { it.id == puttingAwayId }?.let { item ->
         key(item.id) {
@@ -835,7 +954,7 @@ private fun OverviewScreen(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(MARGIN)) {
         item(key = "cards") { Column { cards() } }
         items(sections, key = { it.tab }) { section ->
-            val items = section.state?.items.orEmpty().filter { !it.deleted }
+            val items = section.state?.items.orEmpty().filter { !it.deleted && it.parent == null }
             val active = items.filter { it.isActive(now) }.sortedBy { it.order }
             val away = items.count { it.isPutAway(now) }
             AccentTheme(section.color) {
@@ -866,7 +985,11 @@ private fun OverviewScreen(
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.width(22.dp),
                                 )
-                                Text(item.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(item.text, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (item.insideOpen > 0) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Subtle("${item.insideOpen} left")
+                                }
                             }
                         }
                         val extra = listOfNotNull(
@@ -983,10 +1106,12 @@ private fun RemindersScreen(
     val loading = lists.any { it == null }
     val failed = lists.any { it?.error != null }
     var bellingId by rememberSaveable { mutableStateOf<String?>(null) }
+    fun rang(item: Item) = TimedReminders.rangFor(context, item, me, now)
     val all = lists.filterNotNull().flatMap { it.items }
     val listsByOwner = all.groupBy { it.owner }
-    val mine = all.filter { me in it.watchers || it.reminderFor(me, now) != null }
-        .sortedBy { it.reminderFor(me, now) ?: Long.MAX_VALUE }
+    // What rang comes first and stays a week, so a reminder you swiped away can still be found.
+    val mine = all.filter { me in it.watchers || it.reminderFor(me, now) != null || rang(it) != null }
+        .sortedBy { rang(it) ?: it.reminderFor(me, now) ?: Long.MAX_VALUE }
     val checkInCount = all.count { me in it.watchers }
     val theirs = partner?.let { p -> all.filter { p in it.watchers } }.orEmpty()
 
@@ -1014,14 +1139,27 @@ private fun RemindersScreen(
                 Column(Modifier.weight(1f)) {
                     Text(
                         item.text,
-                        textDecoration = if (item.deleted || item.done) TextDecoration.LineThrough else null,
+                        textDecoration = if (item.endedBy != null) TextDecoration.LineThrough else null,
                     )
                     item.reminderFor(me, now)?.let { Subtle("Reminder ${formatDayTime(context, it)}") }
+                    rang(item)?.let {
+                        Text(
+                            "${if (TimedReminders.wasBlocked(context, item)) "Was due" else "Rang"} ${formatDayTime(context, it)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     if (me in item.watchers) Subtle("In your check-in")
                     Subtle(statusLine(item, now, me, nameOf, positionOf(item, listsByOwner[item.owner].orEmpty(), now)))
                 }
-                if (item.done || item.deleted) {
-                    IconButton(onClick = { repo.setWatching(item.owner, item.id, me, false) }) {
+                if (item.endedBy != null) {
+                    IconButton(onClick = {
+                        repo.setWatching(item.owner, item.id, me, false)
+                        messages.undoable("Took", item.text, " out of your check-in") {
+                            repo.setWatching(item.owner, item.id, me, true)
+                        }
+                    }) {
                         Icon(Icons.Default.Close, "Remove ${item.text} from my check-in")
                     }
                 } else {
@@ -1043,8 +1181,8 @@ private fun RemindersScreen(
         item(key = "nav-space") { BottomBarSpacer() }
     }
 
-    LaunchedEffect(all) { if (all.any { it.id == bellingId && it.deleted }) bellingId = null }
-    all.firstOrNull { it.id == bellingId && !it.deleted }?.let { item ->
+    LaunchedEffect(all) { if (all.any { it.id == bellingId && it.endedBy != null }) bellingId = null }
+    all.firstOrNull { it.id == bellingId && it.endedBy == null }?.let { item ->
         key(item.id) { BellDialog(item, me, schedule, repo, messages, onDismiss = { bellingId = null }) }
     }
 }
@@ -1126,7 +1264,7 @@ private fun ScheduleCard(schedule: Schedule, itemCount: Int, messages: Messages,
                 }
                 if (itemCount == 0) {
                     Subtle("Nothing to check in about yet. Tap the bell on an item and choose your regular check-in.")
-                } else schedule.nextAfter(java.time.ZonedDateTime.now())?.let { next ->
+                } else schedule.nextAfter(Instant.ofEpochMilli(rememberNow()).atZone(ZoneId.systemDefault()))?.let { next ->
                     Subtle("Next: ${formatDay(Date.from(next.toInstant()))} at $timeText")
                 }
                 TextButton(enabled = "check-ins" !in blocked, onClick = {
@@ -1153,7 +1291,7 @@ private fun ScheduleCard(schedule: Schedule, itemCount: Int, messages: Messages,
 }
 
 @Composable
-private fun AddRow(onAdd: (String) -> Unit) {
+private fun AddRow(hint: String, onAdd: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val submit = {
         val t = text.trim()
@@ -1164,7 +1302,7 @@ private fun AddRow(onAdd: (String) -> Unit) {
         TextField(
             value = text,
             onValueChange = { text = it },
-            placeholder = { Text("Add something important…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
             shape = MaterialTheme.shapes.extraLarge,
             colors = TextFieldDefaults.colors(
@@ -1186,14 +1324,33 @@ private fun AddRow(onAdd: (String) -> Unit) {
 
 @Composable
 private fun ItemMenu(
-    item: String,
+    item: Item,
+    position: Int,
+    count: Int,
+    onMove: (Int) -> Unit,
+    onRename: () -> Unit,
+    onToggleList: () -> Unit,
     onPutAway: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box { // so the menu opens at the button, not at the start of the row
-        IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More for $item") }
+        IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More for ${item.text}") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            // Tapping a list opens it, so its name is edited from here.
+            if (item.isList) DropdownMenuItem(text = { Text("Rename…") }, onClick = { open = false; onRename() })
+            if (!item.isList) {
+                DropdownMenuItem(text = { Text("Turn into a list") }, onClick = { open = false; onToggleList() })
+            } else if (item.insideTotal == 0) {
+                DropdownMenuItem(text = { Text("Turn back into an item") }, onClick = { open = false; onToggleList() })
+            }
+            if (position > 0) {
+                DropdownMenuItem(text = { Text("Move to top") }, onClick = { open = false; onMove(0) })
+                DropdownMenuItem(text = { Text("Move up") }, onClick = { open = false; onMove(position - 1) })
+            }
+            if (position < count - 1) {
+                DropdownMenuItem(text = { Text("Move down") }, onClick = { open = false; onMove(position + 1) })
+            }
             DropdownMenuItem(text = { Text("Put away…") }, onClick = { open = false; onPutAway() })
             HorizontalDivider()
             DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
@@ -1232,7 +1389,9 @@ private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
     val text = field.text
     val focus = remember { FocusRequester() }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = askBeforeDiscarding(changed = isEdited(text, initial), onDiscard = onDismiss),
+        // A stray tap next to the dialog shouldn't throw an edit away.
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = !isEdited(text, initial)),
         title = { Text("Edit") },
         text = {
             OutlinedTextField(
@@ -1245,10 +1404,36 @@ private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
             LaunchedEffect(Unit) { focus.requestFocus() }
         },
         confirmButton = {
-            TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trim()) }) { Text("Save") }
+            // Without an edit there's nothing to save, and saving could undo the other person's.
+            val opened = rememberSaveable { initial }
+            TextButton(enabled = text.isNotBlank(), onClick = { if (text == opened) onDismiss() else onSave(text.trim()) }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+    val activity = LocalActivity.current as? MainActivity
+    DisposableEffect(activity) {
+        activity?.editing = true
+        onDispose { activity?.editing = false }
+    }
+}
+
+/** Whether you changed [text] since the dialog opened. The other person can change [initial] meanwhile. */
+@Composable
+private fun isEdited(text: String, initial: String): Boolean = text != rememberSaveable { initial }
+
+/** What Back does in a dialog: closes it, or asks first if something was [changed]. */
+@Composable
+private fun askBeforeDiscarding(changed: Boolean, onDiscard: () -> Unit): () -> Unit {
+    var asking by remember { mutableStateOf(false) }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Discard your changes?") },
+            confirmButton = { TextButton(onClick = onDiscard) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep editing") } },
+        )
+    }
+    return { if (changed) asking = true else onDiscard() }
 }
 
 /** Put-away times are 9 AM local on the chosen day. */
@@ -1258,10 +1443,11 @@ private fun morningOf(date: LocalDate): Date =
 @Composable
 private fun PutAwayDialog(item: String, mine: Boolean, onDismiss: () -> Unit, onPick: (Date) -> Unit) {
     var pickDate by rememberSaveable { mutableStateOf(false) }
-    val today = LocalDate.now()
+    // The dialog can stay open past midnight.
+    val today = Instant.ofEpochMilli(rememberNow()).atZone(ZoneId.systemDefault()).toLocalDate()
 
     if (pickDate) {
-        val todayUtc = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val todayUtc by rememberUpdatedState(today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
             initialDisplayMode = dateMode(),
@@ -1274,7 +1460,7 @@ private fun PutAwayDialog(item: String, mine: Boolean, onDismiss: () -> Unit, on
             onDismissRequest = back,
             confirmButton = {
                 TextButton(
-                    enabled = pickerState.selectedDateMillis != null,
+                    enabled = pickerState.selectedDateMillis.let { it != null && it > todayUtc },
                     onClick = {
                         val day = Instant.ofEpochMilli(pickerState.selectedDateMillis!!)
                             .atZone(ZoneOffset.UTC).toLocalDate()

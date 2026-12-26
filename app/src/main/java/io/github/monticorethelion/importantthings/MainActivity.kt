@@ -60,6 +60,9 @@ class MainActivity : ComponentActivity() {
     /** Tab requested by a notification tap; read once by the main screen. */
     var requestedTab by mutableStateOf<String?>(null)
 
+    /** While the Edit dialog is open. A requested tab waits, because opening it would drop what you typed. */
+    var editing by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -212,7 +215,7 @@ private suspend fun signInWithGoogle(context: Context): String? = try {
 
 private suspend fun signOut(context: Context) {
     Firebase.auth.signOut()
-    Alarms.clearAll(context)
+    kotlinx.coroutines.withContext(alarmWork) { Alarms.clearAll(context) }
     runCatching { ListsWidget.clear(context) }
     runCatching { CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest()) }
 }

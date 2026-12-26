@@ -14,6 +14,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -31,10 +32,13 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import java.time.Instant
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object Notify {
     // High-importance channels, so the notification pops up on screen instead of
@@ -118,6 +122,7 @@ object Alarms {
         )
 
     fun set(context: Context, at: Long, pending: PendingIntent) {
+        RefreshWorker.changes++
         val am = context.getSystemService(AlarmManager::class.java)
         if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
@@ -127,6 +132,7 @@ object Alarms {
     }
 
     fun cancel(context: Context, pending: PendingIntent) {
+        RefreshWorker.changes++
         context.getSystemService(AlarmManager::class.java).cancel(pending)
         pending.cancel()
     }
@@ -181,6 +187,12 @@ class BootReceiver : BroadcastReceiver() {
                 Alarms.restore(context)
                 RefreshWorker.runOnce(context)
             }
+            Intent.ACTION_TIMEZONE_CHANGED -> Digest.zoneChanged(context)
+            Intent.ACTION_TIME_CHANGED -> {
+                // Alarms follow the clock by themselves, but WorkManager would wait for the time it saved.
+                WorkManager.getInstance(context).cancelUniqueWork("refresh")
+                RefreshWorker.start(context)
+            }
         }
     }
 }
@@ -227,12 +239,12 @@ open class ItemAlerts(
             prefs.edit { remove(id) }
             // Its time came but the alarm never went off: tell them now.
             val item = items.firstOrNull { it.id == id }
-            if (at in 1..now && item != null && stillMatters(item)) show(context, id, text)
+            if (at in 1..now && item != null && stillMatters(item)) show(context, id, at, text)
         }
         for ((item, at) in wanted) {
             // Set even if it's unchanged: Android drops alarms when an app is force-stopped.
             Alarms.set(context, at, pending(context, item.id))
-            prefs.edit { putString(item.id, "$at|${item.text}") }
+            prefs.edit { putString(item.id, "$at|${item.label}") }
         }
     }
 
@@ -248,20 +260,23 @@ open class ItemAlerts(
     @Synchronized
     fun fire(context: Context, id: String) {
         val prefs = prefs(context)
-        val (_, text) = parse(prefs.all[id]) ?: return
+        val (at, text) = parse(prefs.all[id]) ?: return
         prefs.edit { remove(id) }
-        show(context, id, text)
+        show(context, id, at, text)
     }
 
     /** On sign-out: this phone no longer belongs to that account. */
     @Synchronized
-    fun clear(context: Context) {
+    open fun clear(context: Context) {
         val prefs = prefs(context)
         prefs.all.keys.forEach { Alarms.cancel(context, pending(context, it)) }
         prefs.edit { clear() }
     }
 
-    private fun show(context: Context, id: String, text: String) {
+    protected open fun onShown(context: Context, id: String, at: Long) {}
+
+    private fun show(context: Context, id: String, at: Long, text: String) {
+        onShown(context, id, at)
         val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
@@ -283,8 +298,8 @@ object PutAwayAlerts :
     ItemAlerts("putaway", Alarms.ACTION_PUT_AWAY, "putaway", Notify.PUT_AWAY_CHANNEL, "Back on your list", TAB_ME) {
     fun sync(context: Context, myItems: List<Item>) {
         val now = System.currentTimeMillis()
-        val wanted = myItems.filter { it.isPutAway(now) }.associateWith { it.putAwayUntil!!.toDate().time }
-        sync(context, myItems, wanted) { it.isActive(now) }
+        val wanted = myItems.filter { it.isPutAway(now) && it.closedBy == null }.associateWith { it.putAwayUntil!!.toDate().time }
+        sync(context, myItems, wanted) { it.isActive(now) && it.closedBy == null }
     }
 }
 
@@ -297,7 +312,46 @@ object TimedReminders :
     fun sync(context: Context, allItems: List<Item>, me: String) {
         val now = System.currentTimeMillis()
         val wanted = allItems.mapNotNull { item -> item.reminderFor(me, now)?.let { item to it } }.toMap()
-        sync(context, allItems, wanted) { !it.done && !it.deleted && me in it.remindAt }
+        sync(context, allItems, wanted) { it.endedBy == null && me in it.remindAt }
+    }
+
+    /**
+     * What rang on this phone in the last week: item id -> the time it was set for.
+     * The time is negative if the phone blocked the notification.
+     */
+    private fun rung(context: Context) = context.getSharedPreferences("timed_rung", Context.MODE_PRIVATE)
+
+    /** Goes up at each ring, so an open Reminders tab shows it right away. */
+    private val rings = mutableIntStateOf(0)
+
+    override fun onShown(context: Context, id: String, at: Long) {
+        val rung = rung(context)
+        val old = rung.all.filterValues { Math.abs(it as Long) < System.currentTimeMillis() - 7 * 86_400_000L }.keys
+        rung.edit {
+            old.forEach { remove(it) }
+            putLong(id, if (canShow(context)) at else -at)
+        }
+        rings.intValue++
+    }
+
+    /** When [me]'s reminder about [item] rang on this phone, if that still shows under Reminders. */
+    fun rangFor(context: Context, item: Item, me: String, now: Long): Long? {
+        rings.intValue // read here, so the screen looks again after a ring
+        return item.rangFor(me, now)?.takeIf { it == Math.abs(rung(context).getLong(item.id, 0L)) }
+    }
+
+    /** True if the phone blocked the notification, so [item]'s reminder came due without a sound. */
+    fun wasBlocked(context: Context, item: Item): Boolean = rung(context).getLong(item.id, 0L) < 0
+
+    private fun canShow(context: Context): Boolean {
+        val nm = NotificationManagerCompat.from(context)
+        return nm.areNotificationsEnabled() &&
+            nm.getNotificationChannel(Notify.TIMED_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    override fun clear(context: Context) {
+        super.clear(context)
+        rung(context).edit { clear() }
     }
 }
 
@@ -324,7 +378,8 @@ fun Schedule.nextAfter(now: ZonedDateTime): ZonedDateTime? {
  * items you belled (on either list), taking turns between them.
  *
  * Prefs: "at" = when the alarm is set for, "schedule" = the schedule, so the
- * next one can be set the moment one goes off, even offline or after a reboot.
+ * next one can be set the moment one goes off, even offline or after a reboot,
+ * "rang" = the day the last one was for, "rangAt" = the moment it went off.
  */
 object Digest {
     private const val PREFS = "digest"
@@ -341,20 +396,46 @@ object Digest {
         )
     }
 
+    /**
+     * The next time to ring after [now], but never a second one for the same day:
+     * flying west or setting the clock back brings that time round again.
+     */
+    private fun next(context: Context, schedule: Schedule, now: ZonedDateTime): Long? {
+        val next = schedule.nextAfter(now) ?: return null
+        val again = next.toLocalDate().toEpochDay() == prefs(context).getLong("rang", -1L)
+        return (if (again) schedule.nextAfter(next) else next)?.toInstant()?.toEpochMilli()
+    }
+
     /** Makes the alarm match [schedule]. Never drops a reminder that is due. */
+    @Synchronized
     fun sync(context: Context, schedule: Schedule) {
         Alarms.migrate(context)
         val prefs = prefs(context)
         val now = System.currentTimeMillis()
-        val at = prefs.getLong("at", 0L)
+        var at = prefs.getLong("at", 0L)
         val changed = prefs.getString("schedule", null) != schedule.encode()
-        prefs.edit { putString("schedule", schedule.encode()) }
+        // If the last one went off well after now, the clock was ahead, and that day gets its check-in after all.
+        // Less than 3 hours is a small correction: the day did ring.
+        val clockWasAhead = prefs.getLong("rangAt", 0L) > now + 3 * 3_600_000L
+        prefs.edit {
+            putString("schedule", schedule.encode())
+            if (changed || clockWasAhead) remove("rang")
+        }
+        if (at > now && !changed && (schedule.repeat == Repeat.WEEKLY || schedule.repeat == Repeat.MONTHLY)) {
+            // Flying east can jump over its hour. A day later is soon enough for a daily one, but here it's due now.
+            // Zones are at most 26 hours apart, so the first time after that is the one the alarm was for.
+            val here = schedule.nextAfter(Instant.ofEpochMilli(at).atZone(ZonedDateTime.now().zone).minusHours(26))
+            if (here != null && here.toInstant().toEpochMilli() <= now) {
+                at = here.toInstant().toEpochMilli()
+                prefs.edit { putLong("at", at) }
+            }
+        }
         if (at in 1..now && !changed) {
             // It was due but hasn't gone off (or went off while we weren't looking).
             fire(context)
             return
         }
-        val next = schedule.nextAfter(ZonedDateTime.now())?.toInstant()?.toEpochMilli()
+        val next = next(context, schedule, ZonedDateTime.now())
         if (next == null) {
             Alarms.cancel(context, pending(context))
             prefs.edit { remove("at") }
@@ -365,11 +446,26 @@ object Digest {
         prefs.edit { putLong("at", next) }
     }
 
+    /** The alarm is a moment, so in another time zone it has to move to the same hour there. */
+    fun zoneChanged(context: Context) {
+        val prefs = prefs(context)
+        val schedule = decode(prefs.getString("schedule", null)) ?: return
+        // If it's already due, it is on its way, and syncing would send it twice.
+        if (prefs.getLong("at", 0L) > System.currentTimeMillis()) sync(context, schedule)
+    }
+
     /** The alarm went off: send the reminder and set the next alarm. */
+    @Synchronized
     fun fire(context: Context) {
         val prefs = prefs(context)
         val schedule = decode(prefs.getString("schedule", null))
-        val next = schedule?.nextAfter(ZonedDateTime.now().plusMinutes(1))?.toInstant()?.toEpochMilli()
+        val now = ZonedDateTime.now()
+        val due = minOf(Instant.ofEpochMilli(prefs.getLong("at", 0L)), now.toInstant())
+        prefs.edit {
+            putLong("rang", due.atZone(now.zone).toLocalDate().toEpochDay())
+            putLong("rangAt", now.toInstant().toEpochMilli())
+        }
+        val next = schedule?.let { next(context, it, now.plusMinutes(1)) }
         if (next != null) {
             Alarms.set(context, next, pending(context))
             prefs.edit { putLong("at", next) }
@@ -379,11 +475,13 @@ object Digest {
         if (schedule != null && schedule.repeat != Repeat.OFF) DigestWorker.runNow(context, preview = false)
     }
 
+    @Synchronized
     fun clear(context: Context) {
         Alarms.cancel(context, pending(context))
         prefs(context).edit { clear() }
     }
 
+    @Synchronized
     fun restore(context: Context) {
         val at = prefs(context).getLong("at", 0L)
         when {
@@ -456,8 +554,13 @@ class DigestWorker(context: Context, params: WorkerParameters) : CoroutineWorker
  * other phone are picked up without opening the app.
  */
 class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
+    // Runs on [alarmWork], like the app's own alarm syncs, so none can slip in between checking [changes] and syncing.
+    override suspend fun doWork(): Result = withContext(alarmWork) { refresh() }
+
+    private suspend fun refresh(): Result {
         val ctx = applicationContext
+        val seen = changes
+        val seenWidget = ListsWidget.changes
         val me = Firebase.auth.currentUser?.email?.lowercase() ?: return Result.success()
         val repo = Repo()
         return try {
@@ -467,6 +570,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val mine = repo.getItems(me)
             val theirs = partner?.let { repo.getItems(it) }.orEmpty()
             val myProfile = repo.getProfile(me)
+            if (changes != seen) return Result.retry()
             PutAwayAlerts.sync(ctx, mine)
             TimedReminders.sync(ctx, mine + theirs, me)
             Digest.sync(ctx, myProfile.schedule)
@@ -477,14 +581,24 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     add(WidgetSection(LIST_PARTNER, p.name ?: partner.substringBefore("@"), p.color, theirs))
                 }
             }
-            ListsWidget.update(ctx, sections)
-            Result.success()
+            withContext(Dispatchers.Main) {
+                if (ListsWidget.changes != seenWidget) return@withContext Result.retry()
+                ListsWidget.update(ctx, sections)
+                Result.success()
+            }
         } catch (e: Exception) {
             Result.retry()
         }
     }
 
     companion object {
+        /**
+         * Goes up whenever an alarm is set or cancelled. If it moved while a refresh
+         * was reading, what was read may be older than what's set, so the refresh starts over.
+         */
+        @Volatile
+        var changes = 0
+
         fun start(context: Context) {
             val request = PeriodicWorkRequestBuilder<RefreshWorker>(30, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

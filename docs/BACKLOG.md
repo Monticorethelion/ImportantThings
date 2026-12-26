@@ -22,6 +22,15 @@ Proposals only; to be picked after feedback on the new bell.
 7. Clear finished items out of the Reminders tab.
 8. Remove or rework the Top tab.
 
+Known and not fixed: a widget showing both lists gets cut off when it is
+shrunk to one row.
+
+## Ideas for items that are lists
+
+- "Start over": untick everything inside, for lists that repeat such as
+  cleaning the house.
+- Move an existing item into a list.
+
 ## Offered, not chosen
 
 - Make the other person's list view-only (a one-line change in

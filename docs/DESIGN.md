@@ -1,6 +1,6 @@
 # Design
 
-How the app works today (v1.5.0). History lives in [DECISIONS](DECISIONS.md).
+How the app works today (v1.7.0). History lives in [DECISIONS](DECISIONS.md).
 
 ## Platform
 
@@ -24,7 +24,9 @@ list to find the other person's tab.
   repeat, time, weekday, day of month). You can only write your own.
 - `lists/{ownerEmail}/items/{id}`: `text`, `order`, who and when for created,
   done, put away (with `putAwayUntil`) and deleted, plus `watchers` (who has
-  it in their check-in) and `remindAt` (each person's own one-time reminder). Deleted items are kept, flagged `deleted`, so reminders can
+  it in their check-in) and `remindAt` (each person's own one-time reminder).
+  An item that is a list has `isList`, and the items inside it are in the same
+  collection with its id as their `parent`. Deleted items are kept, flagged `deleted`, so reminders can
   report on them.
 - Both people can read and write both lists.
 
@@ -40,16 +42,35 @@ repeating notification about one item at a time.
 
 On a list you can:
 
+- Swipe an item right to finish it, or left to put it away. A tip under the list
+  says so until you've swiped or tapped "Hide tip".
 - Add an item ("Add something important…").
-- Reorder by priority by dragging the handle. Screen readers offer the same moves as
+- Reorder by priority by dragging the handle, or with "Move to top", "Move up"
+  and "Move down" in the item's menu. Screen readers also offer the same moves as
   actions on the handle.
 - Check an item off, edit it (tap the text), or use the menu to **Put away…**
-  until a date or **Delete**. Put-away items show "Bring back". Deleting offers **Undo**;
-  deleting several in a row undoes them together.
+  until a date or **Delete**. Put-away items show "Bring back".
 - Swipe an item right to finish it, or left to put it away.
+- Tap **Undo** after finishing, un-ticking, putting away, bringing back or deleting an item, cancelling
+  a reminder or leaving the check-in. Several in a row are undone together.
 - Tap the **bell** and choose when to be reminded: in an hour, this evening,
   tomorrow morning, a date and time you pick, or your regular check-in. If the
   check-in is off, it asks for a daily time first.
+
+**An item can be a list of its own**, such as "Clean the house" with a room per
+item. Choose **Turn into a list** in its menu; it opens so you can add to it.
+
+- Tapping it opens it, and Back (or the arrow) returns. It is renamed from its
+  menu. Items inside work like any other, and can be turned into lists too.
+- On the list it shows progress ("2 of 5 done"). Finishing it with unfinished
+  items inside asks first. Finishing everything inside doesn't finish it.
+- Finishing or deleting it takes everything inside along: those items stop
+  reminding, and come back if you restore it.
+- Only an empty list can be turned back into a plain item.
+- The Top tab and the widget show only the main list, with "(3 left)" for a
+  list. Notifications name the list: "Clean the house: Kitchen".
+
+While you edit an item, Back asks before it drops your change.
 
 A **"What's changed"** card shows what the *other* person did since you last
 tapped "Got it" (up to the newest change shown): added, completed, put away or deleted items, and put-away
@@ -87,10 +108,12 @@ Times follow the phone's 12- or 24-hour setting.
   phone of the person who set them. The item stays on the list. Finishing or
   deleting it cancels the reminder; if the other person does that, your phone
   notices at its next sync (about every half hour, or when you open the app).
+  Once it has rung, it stays under Reminders for a week, or until you clear it,
+  set a new one or finish the item.
 - **Check-in**: on the schedule you set in the Reminders tab (Off, Daily, Weekly or
   Monthly at a chosen time, with "Send me one now" to test it) you get one notification about one
   belled item, rotating so the least recently shown comes up next ("How's X
-  going?" for your items, "Ask <name> about X" for theirs). Completed or deleted items get one last
+  going?" for your items, "Ask <name> about X" for theirs). It rings at the chosen hour in the phone's current time zone. Completed or deleted items get one last
   mention, then drop out.
 - All use exact alarms (AlarmManager) and high-importance channels so they
   pop up. Alarms are restored after a reboot and
@@ -98,7 +121,7 @@ Times follow the phone's 12- or 24-hour setting.
 
 ## Widget
 
-One resizable home-screen widget. Long-press it and tap Settings to set, per
+One resizable home-screen widget. Tapping a list opens it in the app, after you close an edit that is still open. Long-press it and tap Settings to set, per
 widget: which lists show and in what order, items per list (1 to 9 or "As many
 as fit"), background (including clear) and text size. Fixed counts get room
 first; "As many as fit" lists share the rest. If there isn't room for a line of
@@ -109,9 +132,12 @@ wallpaper.
 ## Updates and releases
 
 - On launch (or "Check for updates") the app checks this repo's latest GitHub
-  Release. If it is newer, it shows "Update available"; tapping **Update**
+  Release. If it is newer, it shows "Update available"; **Later**
+  hides it until the app starts again; tapping **Update**
   downloads the APK, showing progress, and opens Android's installer. If
   the download fails, a message says so and Update tries again.
+- If you leave the app during the download, the installer opens when you come
+  back.
 - Releasing: bump `appVersion` in `app/build.gradle.kts` and merge to `main`.
   The **Release** workflow builds a signed APK and publishes `v<version>`.
 - Every pull request runs the **Build** workflow, which uploads a test APK.

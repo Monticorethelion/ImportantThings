@@ -26,58 +26,85 @@ import androidx.core.content.edit
 import com.google.firebase.Timestamp
 import kotlin.random.Random
 
-/** Something that happened to an item, for the "What's changed" card. */
-data class Change(val at: Long, val text: String)
+/** Something that happened to an item, for the "What's changed" card. [key] tells it apart, also after a rename. */
+data class Change(val at: Long, val text: String, val key: String)
 
 private fun Timestamp?.millis(): Long = this?.toDate()?.time ?: 0L
 
 /**
- * What the *other* person did since [since], plus put-away items that came back.
+ * What the *other* person did, plus put-away items that came back, without the lines you dismissed.
  * Your own changes are left out: you already know about them.
  */
-fun changesSince(items: List<Item>, since: Long, now: Long, me: String, nameOf: (String) -> String): List<Change> {
+fun changesSince(items: List<Item>, seen: Seen, now: Long, me: String, nameOf: (String) -> String): List<Change> {
     fun who(email: String?) = if (email.isNullOrBlank()) "Someone" else nameOf(email)
-    fun listName(item: Item) = if (item.owner == me) "your list" else "${nameOf(item.owner)}'s list"
-    fun fresh(t: Timestamp?) = t.millis() in (since + 1)..now
+    fun inside(item: Item) = if (item.trail.isEmpty()) "" else " in “${item.trail.last()}”"
     fun other(email: String?) = !email.isNullOrBlank() && email != me
 
     val out = mutableListOf<Change>()
     for (item in items) {
+        fun report(what: String, time: Timestamp?, text: String) {
+            val at = time.millis()
+            val key = "$at/$what/${item.owner}/${item.id}"
+            if (at in (seen.from + 1)..now && key !in seen.dismissed) out += Change(at, text, key)
+        }
         val name = "“${item.text}”"
-        if (fresh(item.createdAt) && other(item.createdBy)) {
-            out += Change(item.createdAt.millis(), "${who(item.createdBy)} added $name to ${listName(item)}")
+        if (other(item.createdBy)) {
+            report("added", item.createdAt, "${who(item.createdBy)} added $name to ${placeOf(item, me, nameOf)}")
         }
-        if (item.done && fresh(item.doneAt) && other(item.doneBy)) {
-            out += Change(item.doneAt.millis(), "${who(item.doneBy)} completed $name")
+        if (item.done && other(item.doneBy)) {
+            report("completed", item.doneAt, "${who(item.doneBy)} completed $name${inside(item)}")
         }
-        if (item.isPutAway(now) && fresh(item.putAwayAt) && other(item.putAwayBy)) {
-            out += Change(
-                item.putAwayAt.millis(),
-                "${who(item.putAwayBy)} put away $name until ${formatDay(item.putAwayUntil)}",
+        if (item.isPutAway(now) && other(item.putAwayBy)) {
+            report(
+                "putAway",
+                item.putAwayAt,
+                "${who(item.putAwayBy)} put away $name${inside(item)} until ${formatDay(item.putAwayUntil)}",
             )
         }
-        if (item.deleted && fresh(item.deletedAt) && other(item.deletedBy)) {
-            out += Change(item.deletedAt.millis(), "${who(item.deletedBy)} deleted $name")
+        if (item.deleted && other(item.deletedBy)) {
+            report("deleted", item.deletedAt, "${who(item.deletedBy)} deleted $name${inside(item)}")
         }
-        if (!item.done && !item.deleted && fresh(item.putAwayUntil)) {
-            out += Change(item.putAwayUntil.millis(), "$name is back on ${listName(item)}")
+        if (item.endedBy == null) {
+            report("back", item.putAwayUntil, "$name is back ${if (item.trail.isEmpty()) "on" else "in"} ${placeOf(item, me, nameOf)}")
         }
     }
-    return out.sortedByDescending { it.at }
+    return out.sortedByDescending { it.at }.also { ChangesSeen.onCard = it }
 }
 
-/** When you last tapped "Got it" on this phone. Starts at the first launch, so old history isn't dumped on you. */
+/** What you've already seen: everything up to [from], and the [dismissed] lines (their keys) after it. */
+data class Seen(val from: Long, val dismissed: Set<String>)
+
+/**
+ * What "Got it" dismissed on this phone. Starts at the first launch, so old history isn't dumped on you.
+ *
+ * It keeps the lines themselves, not just the time of the tap: a change can reach this phone
+ * long after it was made, and must still show then.
+ */
 object ChangesSeen {
     private const val PREFS = "changes"
 
-    fun get(context: Context): Long {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    /** How long a change can take to reach this phone and still show. Older dismissed lines are forgotten. */
+    private const val KEEP_MS = 90L * 24 * 60 * 60 * 1000
+
+    /** The lines on the card now, set by [changesSince]: the ones "Got it" is about. */
+    internal var onCard: List<Change> = emptyList()
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun dismissed(context: Context) = prefs(context).getStringSet("dismissed", null).orEmpty()
+
+    fun get(context: Context): Seen {
+        val prefs = prefs(context)
         if (!prefs.contains("seen")) prefs.edit { putLong("seen", System.currentTimeMillis()) }
-        return prefs.getLong("seen", System.currentTimeMillis())
+        return Seen(prefs.getLong("seen", System.currentTimeMillis()), dismissed(context))
     }
 
-    fun set(context: Context, at: Long) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putLong("seen", at) }
+    /** "Got it" was tapped, on a card with lines up to [at]. */
+    fun set(context: Context, at: Long) {
+        val from = maxOf(prefs(context).getLong("seen", at), at - KEEP_MS)
+        val keys = (dismissed(context) + onCard.map { it.key }).filter { it.substringBefore('/').toLong() > from }
+        prefs(context).edit { putLong("seen", from).putStringSet("dismissed", keys.toSet()) }
+    }
 }
 
 /** [compact] keeps it to one row until it's opened, for a phone on its side. */
@@ -128,7 +155,7 @@ fun ChangesCard(changes: List<Change>, compact: Boolean = false, onDismiss: () -
 
 /**
  * The daily check-in: one belled item, taking turns so each one comes up.
- * Items that were completed or deleted get one last mention, then drop out.
+ * Items that were completed or deleted (or whose list was) get one last mention, then drop out.
  */
 object CheckIn {
     private const val PREFS = "checkin"
@@ -138,28 +165,46 @@ object CheckIn {
     fun pick(context: Context, mine: List<Item>): Item? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         fun key(item: Item) = item.owner + "/" + item.id
-        fun last(item: Item) = prefs.getLong(key(item), 0L)
+        // A time still to come is from when the clock was ahead, and would keep the item waiting until then.
+        val now = System.currentTimeMillis()
+        fun last(item: Item) = prefs.getLong(key(item), 0L).takeIf { it <= now } ?: 0L
+        // What ended before the app was on this phone is old news here.
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime
+        // Versions before "/told" only kept the time of the check-in.
+        fun told(item: Item) = prefs.getLong(key(item) + "/told", prefs.getLong(key(item), installed))
         val candidates = mine.filter { item ->
+            val ended = item.endedBy
             when {
-                item.deleted -> item.deletedAt.millis() > last(item)
-                item.done -> item.doneAt.millis() > last(item)
-                else -> true
+                ended == null -> true
+                ended.deleted -> ended.deletedAt.millis() > told(item)
+                else -> ended.doneAt.millis() > told(item)
             }
         }
         // Least recently shown first; never shown counts as oldest.
         return candidates.minByOrNull { last(it) }
     }
 
-    fun markShown(context: Context, item: Item, now: Long) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putLong(item.owner + "/" + item.id, now) }
+    /**
+     * Besides the time, keeps which completion or deletion was mentioned (0 for none): one from before
+     * [now] can reach this phone later, and still gets its last mention.
+     */
+    fun markShown(context: Context, item: Item, now: Long) {
+        val ended = item.endedBy
+        val end = if (ended?.deleted == true) ended.deletedAt else ended?.doneAt
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putLong(item.owner + "/" + item.id, now)
+            putLong(item.owner + "/" + item.id + "/told", end.millis())
+        }
+    }
 
     fun message(item: Item, now: Long, me: String, nameOf: (String) -> String, status: String, random: Random = Random): Message {
-        val x = "“${item.text}”"
+        val ended = item.endedBy
+        val x = "“${(ended ?: item).label}”"
         val owner = nameOf(item.owner)
         fun who(email: String?) = if (email == me) "You" else nameOf(email ?: item.owner)
         val title = when {
-            item.deleted -> "${who(item.deletedBy)} removed $x"
-            item.done -> "${who(item.doneBy)} finished $x 🎉"
+            ended?.deleted == true -> "${who(ended.deletedBy)} removed $x"
+            ended != null -> "${who(ended.doneBy)} finished $x 🎉"
             item.isPutAway(now) -> "$x is put away until ${formatDay(item.putAwayUntil)}"
             item.owner == me -> listOf(
                 "How's $x going?",
