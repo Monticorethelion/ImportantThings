@@ -15,11 +15,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
@@ -107,39 +107,47 @@ object ChangesSeen {
     }
 }
 
+/** [compact] keeps it to one row until it's opened, for a phone on its side. */
 @Composable
-fun ChangesCard(changes: List<Change>, onDismiss: () -> Unit) {
+fun ChangesCard(changes: List<Change>, compact: Boolean = false, onDismiss: () -> Unit) {
     if (changes.isEmpty()) return
-    var expanded by remember { mutableStateOf(false) }
-    val shown = if (expanded) changes else changes.take(4)
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val few = if (compact) 0 else 4
+    val shown = if (expanded) changes else changes.take(few)
+    val buttons = @Composable {
+        if (changes.size > few) {
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "Show less" else "Show all ${changes.size}")
+            }
+        }
+        TextButton(onClick = onDismiss) { Text("Got it") }
+    }
     Card(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).animateContentSize(),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).animateContentSize(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
-        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
-            Text("What's changed", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = if (compact) 4.dp else 12.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle("What's changed", Modifier.weight(1f), MaterialTheme.typography.titleSmall)
+                if (compact) buttons()
+            }
             shown.forEach { change ->
                 Row(Modifier.padding(top = 4.dp, end = 8.dp)) {
-                    Text("•  ", style = MaterialTheme.typography.bodyMedium)
+                    Text("•  ", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)
                     Text(
                         change.text,
                         style = MaterialTheme.typography.bodyMedium,
-                        maxLines = if (expanded) 3 else 1,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (changes.size > 4) {
-                    TextButton(onClick = { expanded = !expanded }) {
-                        Text(if (expanded) "Show less" else "Show all ${changes.size}")
-                    }
-                }
-                TextButton(onClick = onDismiss) { Text("Got it") }
+            if (!compact) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { buttons() }
             }
         }
     }

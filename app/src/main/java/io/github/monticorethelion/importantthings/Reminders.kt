@@ -58,8 +58,8 @@ object Notify {
                 .apply { description = "When something you put away is back on your list" }
         )
         nm.createNotificationChannel(
-            NotificationChannel(DIGEST_CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH)
-                .apply { description = "Your daily, weekly or monthly check-in about an item you belled" }
+            NotificationChannel(DIGEST_CHANNEL, "Check-ins", NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = "Your daily, weekly or monthly notification about one item in your check-in" }
         )
         nm.createNotificationChannel(
             NotificationChannel(TIMED_CHANNEL, "Reminders at a set time", NotificationManager.IMPORTANCE_HIGH)
@@ -75,8 +75,18 @@ object Notify {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** False if notifications are blocked for this app, so nothing would show up. */
-    fun allowed(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    /** False if notifications are blocked for this app, or just this kind of them, so nothing would show up. */
+    fun allowed(context: Context, channel: String): Boolean {
+        val nm = NotificationManagerCompat.from(context)
+        // No channel yet means nobody has blocked it: they're made with the first notification.
+        return nm.areNotificationsEnabled() &&
+            nm.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** What this phone blocks, in words, or empty if everything can get through. */
+    fun blocked(context: Context): List<String> = listOf(
+        DIGEST_CHANNEL to "check-ins", TIMED_CHANNEL to "reminders", PUT_AWAY_CHANNEL to "put-away items coming back",
+    ).filter { (channel, _) -> !allowed(context, channel) }.map { it.second }
 
     fun openSettings(context: Context) = context.startActivity(
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -198,6 +208,8 @@ open class ItemAlerts(
     private val scheme: String,
     private val channel: String,
     private val title: String,
+    /** The tab a tap on the notification opens. */
+    private val tab: String,
 ) {
     private fun prefs(context: Context) = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
@@ -270,7 +282,7 @@ open class ItemAlerts(
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(Notify.openAppIntent(context))
+            .setContentIntent(Notify.openAppIntent(context, tab))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .build()
@@ -282,7 +294,8 @@ open class ItemAlerts(
  * "It's back" notifications for put-away items on *your own* list.
  * Each phone sets them for its owner's items whenever the list syncs.
  */
-object PutAwayAlerts : ItemAlerts("putaway", Alarms.ACTION_PUT_AWAY, "putaway", Notify.PUT_AWAY_CHANNEL, "Back on your list") {
+object PutAwayAlerts :
+    ItemAlerts("putaway", Alarms.ACTION_PUT_AWAY, "putaway", Notify.PUT_AWAY_CHANNEL, "Back on your list", TAB_ME) {
     fun sync(context: Context, myItems: List<Item>) {
         val now = System.currentTimeMillis()
         val wanted = myItems.filter { it.isPutAway(now) && it.closedBy == null }.associateWith { it.putAwayUntil!!.toDate().time }
@@ -294,7 +307,8 @@ object PutAwayAlerts : ItemAlerts("putaway", Alarms.ACTION_PUT_AWAY, "putaway", 
  * One-time reminders *you* set with the bell, on either list. They ring only
  * your phone. Pass the items of both lists: anything missing is cancelled.
  */
-object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notify.TIMED_CHANNEL, "Reminder") {
+object TimedReminders :
+    ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notify.TIMED_CHANNEL, "Reminder", MainActivity.TAB_REMINDERS) {
     fun sync(context: Context, allItems: List<Item>, me: String) {
         val now = System.currentTimeMillis()
         val wanted = allItems.mapNotNull { item -> item.reminderFor(me, now)?.let { item to it } }.toMap()
@@ -393,6 +407,7 @@ object Digest {
     }
 
     /** Makes the alarm match [schedule]. Never drops a reminder that is due. */
+    @Synchronized
     fun sync(context: Context, schedule: Schedule) {
         Alarms.migrate(context)
         val prefs = prefs(context)
@@ -440,6 +455,7 @@ object Digest {
     }
 
     /** The alarm went off: send the reminder and set the next alarm. */
+    @Synchronized
     fun fire(context: Context) {
         val prefs = prefs(context)
         val schedule = decode(prefs.getString("schedule", null))
@@ -459,11 +475,13 @@ object Digest {
         if (schedule != null && schedule.repeat != Repeat.OFF) DigestWorker.runNow(context, preview = false)
     }
 
+    @Synchronized
     fun clear(context: Context) {
         Alarms.cancel(context, pending(context))
         prefs(context).edit { clear() }
     }
 
+    @Synchronized
     fun restore(context: Context) {
         val at = prefs(context).getLong("at", 0L)
         when {
@@ -492,7 +510,7 @@ class DigestWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val ctx = applicationContext
         val me = Firebase.auth.currentUser?.email?.lowercase() ?: return Result.success()
         // Blocked: it wouldn't show, so don't use up an item's turn either.
-        if (!Notify.allowed(ctx)) return Result.success()
+        if (!Notify.allowed(ctx, Notify.DIGEST_CHANNEL)) return Result.success()
         val repo = Repo()
         return try {
             val allowed = repo.getAllowed()
@@ -506,10 +524,10 @@ class DigestWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val (title, body) = if (item != null) {
                 val pos = positionOf(item, lists[item.owner].orEmpty(), now)
                 val msg = CheckIn.message(item, now, me, nameOf, statusLine(item, now, me, nameOf, pos))
-                CheckIn.markShown(ctx, item, now)
+                if (!preview) CheckIn.markShown(ctx, item, now) // trying it out doesn't use up a turn
                 msg.title to msg.body
             } else if (preview) {
-                "Nothing belled yet" to "Tap the bell on an item to get check-ins about it."
+                "Nothing in your check-in yet" to "Tap the bell on an item and choose your regular check-in."
             } else {
                 return Result.success()
             }
@@ -536,12 +554,13 @@ class DigestWorker(context: Context, params: WorkerParameters) : CoroutineWorker
  * other phone are picked up without opening the app.
  */
 class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    // On the main thread, like the app's own syncs, so none can slip in between a check of [changes] and what follows it.
-    override suspend fun doWork(): Result = withContext(Dispatchers.Main) { refresh() }
+    // Runs on [alarmWork], like the app's own alarm syncs, so none can slip in between checking [changes] and syncing.
+    override suspend fun doWork(): Result = withContext(alarmWork) { refresh() }
 
     private suspend fun refresh(): Result {
         val ctx = applicationContext
-        var seen = changes
+        val seen = changes
+        val seenWidget = ListsWidget.changes
         val me = Firebase.auth.currentUser?.email?.lowercase() ?: return Result.success()
         val repo = Repo()
         return try {
@@ -555,7 +574,6 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             PutAwayAlerts.sync(ctx, mine)
             TimedReminders.sync(ctx, mine + theirs, me)
             Digest.sync(ctx, myProfile.schedule)
-            seen = changes
             val sections = buildList {
                 add(WidgetSection(LIST_ME, myProfile.name ?: me.substringBefore("@"), myProfile.color, mine))
                 if (partner != null) {
@@ -563,9 +581,11 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     add(WidgetSection(LIST_PARTNER, p.name ?: partner.substringBefore("@"), p.color, theirs))
                 }
             }
-            if (changes != seen) return Result.retry()
-            ListsWidget.update(ctx, sections)
-            Result.success()
+            withContext(Dispatchers.Main) {
+                if (ListsWidget.changes != seenWidget) return@withContext Result.retry()
+                ListsWidget.update(ctx, sections)
+                Result.success()
+            }
         } catch (e: Exception) {
             Result.retry()
         }
@@ -573,10 +593,10 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
     companion object {
         /**
-         * Goes up whenever an alarm or the widget is set or cleared. If it moved while a refresh
+         * Goes up whenever an alarm is set or cancelled. If it moved while a refresh
          * was reading, what was read may be older than what's set, so the refresh starts over.
-         * Main thread only.
          */
+        @Volatile
         var changes = 0
 
         fun start(context: Context) {

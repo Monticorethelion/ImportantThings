@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "Solid" background, which follows the phone's light or dark theme. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/glance_colorWidgetBackground" />
+    <corners android:radius="20dp" />
+</shape>
