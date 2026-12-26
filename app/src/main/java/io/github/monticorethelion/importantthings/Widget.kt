@@ -13,6 +13,8 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalSize
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -46,13 +48,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import androidx.glance.unit.ColorProvider as GlanceColor
 
+/** A list's key is also the id of its tab in the app. */
 const val LIST_ME = "me"
 const val LIST_PARTNER = "partner"
 
 /** One person's list as the widget shows it. [key] is [LIST_ME] or [LIST_PARTNER]. */
 class WidgetSection(val key: String, val name: String, val color: AccentColor?, items: List<Item>) {
-    private val active = items.filter { it.isActive(System.currentTimeMillis()) }.sortedBy { it.order }
-    val top: List<String> = active.take(TOP_COUNT).map { it.text }
+    private val active = items.filter { it.parent == null && it.isActive(System.currentTimeMillis()) }.sortedBy { it.order }
+    val top: List<String> = active.take(TOP_COUNT).map { if (it.insideOpen > 0) "${it.text} (${it.insideOpen} left)" else it.text }
     val more: Int = (active.size - TOP_COUNT).coerceAtLeast(0)
 
     companion object {
@@ -171,6 +174,8 @@ fun planWidget(sections: List<StoredSection>, config: WidgetConfig, heightDp: Fl
     return WidgetPlan(font, lines)
 }
 
+private val TAB_KEY = ActionParameters.Key<String>(MainActivity.EXTRA_TAB)
+
 /** The home-screen widget. Each placed widget has its own [WidgetConfig]. */
 class QuickViewWidget : GlanceAppWidget() {
 
@@ -241,7 +246,9 @@ class QuickViewWidget : GlanceAppWidget() {
     @Composable
     private fun Section(s: StoredSection, lines: Int, font: Float, allowMore: Boolean, colors: WidgetColors) {
         // Each list gets its own Column: a widget Column shows at most 10 children.
-        Column(GlanceModifier.fillMaxWidth()) {
+        // A tap opens that list.
+        val open = actionStartActivity<MainActivity>(actionParametersOf(TAB_KEY to s.key))
+        Column(GlanceModifier.fillMaxWidth().clickable(open)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val dot = s.color?.main ?: Color(0xFF9C7BF2)
                 Box(GlanceModifier.size(10.dp).cornerRadius(5.dp).background(ColorProvider(day = dot, night = dot))) {}
@@ -287,6 +294,10 @@ class QuickViewWidgetReceiver : GlanceAppWidgetReceiver() {
 /** Widget data and per-widget settings. */
 object ListsWidget {
     private const val PREFS = "widget"
+
+    /** Saved, but its redraw hasn't finished. If that was cancelled, the next update draws it. */
+    private var undrawn: String? = null
+
     var hasData = false
         private set
 
@@ -296,22 +307,30 @@ object ListsWidget {
     val version: StateFlow<Int> = _version
 
     /** Saves the latest lists and redraws the widgets. */
-    suspend fun update(context: Context, sections: List<WidgetSection>) {
+    suspend fun update(context: Context, sections: List<WidgetSection>, keepPartner: Boolean = false) {
+        RefreshWorker.changes++
         val json = JSONArray()
-        sections.forEach { s ->
+        val latest = sections.map { StoredSection(it.key, it.name, it.color, it.top, it.more) }
+        // The other person's list hasn't loaded: the widget keeps the one it has.
+        val kept = if (keepPartner) load(context).filter { it.key == LIST_PARTNER } else emptyList()
+        (latest + kept).forEach { s ->
             json.put(
                 JSONObject().put("key", s.key).put("name", s.name).put("color", s.color?.name ?: "")
                     .put("top", JSONArray(s.top)).put("more", s.more)
             )
         }
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getString("data", null) == json.toString()) return
-        prefs.edit { putString("data", json.toString()) }
+        val data = json.toString()
+        if (prefs.getString("data", null) == data && undrawn != data) return
+        undrawn = data
+        prefs.edit { putString("data", data) }
         redrawAll(context)
+        if (undrawn == data) undrawn = null
     }
 
     /** Clears the widget data, e.g. after signing out (settings are kept). */
     suspend fun clear(context: Context) {
+        RefreshWorker.changes++
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove("data") }
         redrawAll(context)
     }
