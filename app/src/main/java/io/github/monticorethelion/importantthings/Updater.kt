@@ -17,27 +17,33 @@ import java.net.URL
 object Updater {
     private const val REPO = "Monticorethelion/ImportantThings"
 
-    data class Release(val version: String, val apkUrl: String, val notes: String)
+    data class Release(val version: String, val apkUrl: String)
+
+    /** Lets [read] use the answer from [url]. Without the timeouts a lost connection would leave it hanging forever. */
+    private inline fun <T> request(url: String, connectMs: Int, readMs: Int, accept: String? = null, read: (HttpURLConnection) -> T): T {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        if (accept != null) conn.setRequestProperty("Accept", accept)
+        conn.connectTimeout = connectMs
+        conn.readTimeout = readMs
+        try {
+            if (conn.responseCode != 200) throw IOException("GitHub answered ${conn.responseCode}")
+            return read(conn)
+        } finally {
+            conn.disconnect()
+        }
+    }
 
     /** The latest release, if it is newer than [current]. Throws if it couldn't check. */
     suspend fun newerRelease(current: String): Release? = withContext(Dispatchers.IO) {
-        val conn = URL("https://api.github.com/repos/$REPO/releases/latest")
-            .openConnection() as HttpURLConnection
-        conn.setRequestProperty("Accept", "application/vnd.github+json")
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 10_000
-        try {
-            if (conn.responseCode != 200) throw IOException("GitHub answered ${conn.responseCode}")
+        val url = "https://api.github.com/repos/$REPO/releases/latest"
+        request(url, 10_000, 10_000, accept = "application/vnd.github+json") { conn ->
             val json = JSONObject(conn.inputStream.bufferedReader().readText())
             val version = json.getString("tag_name").removePrefix("v")
             val assets = json.getJSONArray("assets")
-            val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
+            (0 until assets.length()).map { assets.getJSONObject(it) }
                 .firstOrNull { it.getString("name").endsWith(".apk") }
-                ?: return@withContext null
-            if (!isNewer(version, current)) return@withContext null
-            Release(version, apk.getString("browser_download_url"), json.optString("body"))
-        } finally {
-            conn.disconnect()
+                ?.takeIf { isNewer(version, current) }
+                ?.let { Release(version, it.getString("browser_download_url")) }
         }
     }
 
@@ -62,13 +68,7 @@ object Updater {
             if (file.exists()) return@withContext file
             dir.listFiles()?.forEach { it.delete() }
             val part = File(dir, "update.part")
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.instanceFollowRedirects = true
-            // Without these a lost connection would leave the download hanging forever.
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 30_000
-            try {
-                if (conn.responseCode != 200) throw IOException("GitHub answered ${conn.responseCode}")
+            request(url, 15_000, 30_000) { conn ->
                 val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
                     part.outputStream().use { output ->
@@ -80,19 +80,16 @@ object Updater {
                             if (n < 0) break
                             output.write(buf, 0, n)
                             done += n
-                            if (total > 0) {
-                                val pct = (done * 100 / total).toInt()
-                                if (pct != lastPct) {
-                                    lastPct = pct
-                                    withContext(Dispatchers.Main) { onProgress(pct) }
-                                }
+                            if (total <= 0) continue
+                            val pct = (done * 100 / total).toInt()
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                withContext(Dispatchers.Main) { onProgress(pct) }
                             }
                         }
                         if (total > 0 && done < total) throw IOException("The download stopped early")
                     }
                 }
-            } finally {
-                conn.disconnect()
             }
             if (!part.renameTo(file)) throw IOException("Couldn't save the update")
             file

@@ -77,7 +77,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -87,7 +86,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -180,9 +178,9 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     LaunchedEffect(myState, partnerState, partnerName, myProfile?.color, partnerProfile?.color) {
         val mine = myState?.takeIf { it.error == null } ?: return@LaunchedEffect
         val sections = buildList {
-            add(WidgetSection(LIST_ME, myName, myProfile?.color, mine.items))
+            add(StoredSection.of(LIST_ME, myName, myProfile?.color, mine.items))
             partnerState?.takeIf { it.error == null }?.let {
-                add(WidgetSection(LIST_PARTNER, partnerName, partnerProfile?.color, it.items))
+                add(StoredSection.of(LIST_PARTNER, partnerName, partnerProfile?.color, it.items))
             }
         }
         val partnerMissing = partner != null && sections.none { it.key == LIST_PARTNER }
@@ -1004,7 +1002,7 @@ private fun RemindersScreen(
     var bellingId by rememberSaveable { mutableStateOf<String?>(null) }
     fun rang(item: Item) = TimedReminders.rangFor(context, item, me, now)
     val all = lists.flatMap { it.items }
-    val listsByOwner = all.groupBy { it.owner }
+    val places = remember(lists, now) { positions(all, now) }
     // What rang comes first and stays a week, so a reminder you swiped away can still be found.
     val mine = all.filter { me in it.watchers || it.reminderFor(me, now) != null || rang(it) != null }
         .sortedBy { rang(it) ?: it.reminderFor(me, now) ?: Long.MAX_VALUE }
@@ -1040,7 +1038,7 @@ private fun RemindersScreen(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    Subtle(statusLine(item, now, me, nameOf, positionOf(item, listsByOwner[item.owner].orEmpty(), now)))
+                    Subtle(statusLine(item, now, me, nameOf, places[item.id]))
                 }
                 BellButton(true) {
                     if (item.endedBy != null) {
@@ -1065,7 +1063,7 @@ private fun RemindersScreen(
             items(theirs, key = { "theirs-" + it.owner + it.id }) { item ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Text(item.text)
-                    Subtle(statusLine(item, now, me, nameOf, positionOf(item, listsByOwner[item.owner].orEmpty(), now)))
+                    Subtle(statusLine(item, now, me, nameOf, places[item.id]))
                 }
             }
         }
@@ -1158,7 +1156,7 @@ private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
                 schedule.nextAfter(Instant.ofEpochMilli(rememberNow()).atZone(ZoneId.systemDefault()))?.let { next ->
                     Subtle("Next: ${formatDay(Date.from(next.toInstant()))} at $timeText")
                 }
-                TextButton(enabled = notificationsOn, onClick = { DigestPreview.sendNow(context) }) { Text("Send me one now") }
+                TextButton(enabled = notificationsOn, onClick = { DigestWorker.runNow(context, preview = true) }) { Text("Send me one now") }
             }
         }
     }

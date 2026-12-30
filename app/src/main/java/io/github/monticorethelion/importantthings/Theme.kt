@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 
 /** Each person's color. [main] is the bright swatch, [deep] is readable as text on light backgrounds. */
 enum class AccentColor(val label: String, main: Long, deep: Long) {
@@ -41,10 +42,6 @@ enum class AccentColor(val label: String, main: Long, deep: Long) {
 
     val main = Color(main)
     val deep = Color(deep)
-
-    companion object {
-        fun from(name: String?): AccentColor? = entries.firstOrNull { it.name == name }
-    }
 }
 
 enum class WidgetStyle(val label: String) { CLEAR("Clear"), GLASS("Dark glass"), SOLID("Solid") }
@@ -53,51 +50,40 @@ enum class ThemeMode(val label: String) { SYSTEM("Match phone"), LIGHT("Light"),
 
 /** Look-and-feel settings kept on this phone. */
 object LookPrefs {
-    private const val PREFS = "look"
     private var ready = false
 
     var themeMode by mutableStateOf(ThemeMode.SYSTEM)
         private set
     var wallpaperColors by mutableStateOf(false)
         private set
-    var widgetStyle by mutableStateOf(WidgetStyle.CLEAR)
-        private set
 
-    /** Read directly by the widgets, which may run without the app open. */
+    private fun prefs(context: Context) = context.prefs("look")
+
+    /** The background from before each widget had its own. Read by the widgets, which may run without the app open. */
     fun widgetStyle(context: Context): WidgetStyle =
-        runCatching {
-            WidgetStyle.valueOf(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("widget", null)!!)
-        }.getOrDefault(WidgetStyle.CLEAR)
-
-    fun setWidgetStyle(context: Context, style: WidgetStyle) {
-        widgetStyle = style
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("widget", style.name).apply()
-    }
+        prefs(context).getString("widget", null).toEnum<WidgetStyle>() ?: WidgetStyle.CLEAR
 
     /** Until you've swiped an item, or tapped Hide tip, the list says that you can. */
-    fun swipeTip(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("swipe-tip", true)
+    fun swipeTip(context: Context): Boolean = prefs(context).getBoolean("swipe-tip", true)
 
-    fun hideSwipeTip(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("swipe-tip", false).apply()
+    fun hideSwipeTip(context: Context) = prefs(context).edit { putBoolean("swipe-tip", false) }
 
     fun init(context: Context) {
         if (ready) return
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        themeMode = runCatching { ThemeMode.valueOf(p.getString("mode", null)!!) }.getOrDefault(ThemeMode.SYSTEM)
+        val p = prefs(context)
+        themeMode = p.getString("mode", null).toEnum<ThemeMode>() ?: ThemeMode.SYSTEM
         wallpaperColors = p.getBoolean("wallpaper", false)
-        widgetStyle = widgetStyle(context)
         ready = true
     }
 
     fun setThemeMode(context: Context, mode: ThemeMode) {
         themeMode = mode
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("mode", mode.name).apply()
+        prefs(context).edit { putString("mode", mode.name) }
     }
 
     fun setWallpaperColors(context: Context, on: Boolean) {
         wallpaperColors = on
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("wallpaper", on).apply()
+        prefs(context).edit { putBoolean("wallpaper", on) }
     }
 }
 
@@ -203,11 +189,6 @@ fun AppTheme(content: @Composable () -> Unit) {
     SystemBarsFollowTheme(dark)
     MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes, content = content)
 }
-
-/** The person's color, readable on the current background. */
-@Composable
-fun AccentColor.onScreen(): Color =
-    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) main else deep
 
 private fun ColorScheme.withAccent(accent: AccentColor, dark: Boolean): ColorScheme {
     val strong = if (dark) accent.main else accent.deep

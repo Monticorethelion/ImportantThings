@@ -58,7 +58,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -265,7 +264,7 @@ private fun WidgetPreview(all: List<StoredSection>, config: WidgetConfig, height
     val style = config.style ?: WidgetStyle.CLEAR
     val solid = style == WidgetStyle.SOLID
     val text = if (solid) MaterialTheme.colorScheme.onSurface else Color.White
-    val subtle = if (solid) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xD9FFFFFF)
+    val subtle = if (solid) MaterialTheme.colorScheme.onSurfaceVariant else SUBTLE_COLOR
     Box(
         Modifier.fillMaxWidth().height((heightDp + 32).dp).clip(RoundedCornerShape(20.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF2A1638), Color(0xFF7A2F66), Color(0xFF3B1F4A)))),
@@ -275,7 +274,7 @@ private fun WidgetPreview(all: List<StoredSection>, config: WidgetConfig, height
             Modifier.width(190.dp).height(heightDp.dp).clip(RoundedCornerShape(20.dp)).background(
                 when (style) {
                     WidgetStyle.CLEAR -> Color.Transparent
-                    WidgetStyle.GLASS -> Color(0x66000000)
+                    WidgetStyle.GLASS -> GLASS_COLOR
                     WidgetStyle.SOLID -> MaterialTheme.colorScheme.surfaceContainerLowest
                 }
             ).padding(horizontal = 14.dp, vertical = 12.dp),
@@ -285,23 +284,17 @@ private fun WidgetPreview(all: List<StoredSection>, config: WidgetConfig, height
                 sections.forEachIndexed { i, s ->
                     if (i > 0) Spacer(Modifier.height(8.dp))
                     val font = plan.fontSize
-                    val nameColor = s.color?.let { if (solid) it.deep else it.main } ?: if (solid) Color(0xFF6A4BC4) else Color(0xFFC9B3FF)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).clip(CircleShape).background(s.color?.main ?: Color(0xFF9C7BF2)))
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(dotColor(s.color)))
                         Spacer(Modifier.width(6.dp))
-                        Text(s.name, color = nameColor, fontWeight = FontWeight.Bold, fontSize = (font + 1).sp, maxLines = 1)
+                        Text(s.name, color = nameColor(s.color, onLight = solid), fontWeight = FontWeight.Bold, fontSize = (font + 1).sp, maxLines = 1)
                     }
                     if (s.top.isEmpty()) {
                         Text("All clear!", color = subtle, fontSize = font.sp)
                     } else {
-                        val cap = plan.lines.getOrElse(i) { 1 }.coerceIn(1, MAX_LINES)
-                        val allowMore = config.count(s.key) == FILL
-                        val showMore = allowMore && s.total - minOf(cap, s.top.size) > 0 && cap >= 4
-                        val itemCount = minOf(if (showMore) cap - 1 else cap, s.top.size)
-                        s.top.take(itemCount).forEachIndexed { n, t ->
-                            Text("${n + 1}. $t", color = text, fontSize = font.sp, maxLines = 1, overflow = TextOverflow.Clip)
-                        }
-                        if (showMore) Text("+${s.total - itemCount} more", color = subtle, fontSize = (font - 1).sp)
+                        val (items, left) = s.fit(plan.lines.getOrElse(i) { 1 }, fill = config.count(s.key) == FILL)
+                        items.forEach { Text(it, color = text, fontSize = font.sp, maxLines = 1, overflow = TextOverflow.Clip) }
+                        if (left != null) Text("+$left more", color = subtle, fontSize = (font - 1).sp)
                     }
                 }
             }
