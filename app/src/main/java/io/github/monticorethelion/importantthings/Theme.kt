@@ -15,6 +15,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -211,11 +212,11 @@ fun AccentTheme(accent: AccentColor?, content: @Composable () -> Unit) {
         content()
         return
     }
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val base = MaterialTheme.colorScheme
+    // Remembered, because a new color scheme draws everything inside again.
+    val scheme = remember(base, accent) { base.withAccent(accent, dark = base.background.luminance() < 0.5f) }
     MaterialTheme(
-        colorScheme = MaterialTheme.colorScheme.withAccent(accent, dark),
-        typography = MaterialTheme.typography,
-        shapes = MaterialTheme.shapes,
+        colorScheme = scheme,
         content = content,
     )
 }

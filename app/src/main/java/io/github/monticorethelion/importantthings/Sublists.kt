@@ -12,12 +12,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -101,11 +99,7 @@ fun insideCount(item: Item): String = when {
 @Composable
 fun FinishListDialog(item: Item, onDismiss: () -> Unit, onFinish: () -> Unit) {
     val left = if (item.insideOpen == 1) "1 item inside isn't" else "${item.insideOpen} items inside aren't"
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Finish the whole list?") },
-        text = { Text("$left done yet. “${item.text}” moves to Done with everything in it.") },
-        confirmButton = { TextButton(onClick = onFinish) { Text("Finish") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    SimpleDialog("Finish the whole list?", onDismiss, confirm = "Finish", onConfirm = onFinish) {
+        Text("$left done yet. “${item.text}” moves to Done with everything in it.")
+    }
 }

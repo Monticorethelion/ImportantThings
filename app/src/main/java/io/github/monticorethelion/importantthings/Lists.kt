@@ -1,99 +1,92 @@
-@file:OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class)
 
 package io.github.monticorethelion.importantthings
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -106,28 +99,40 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.withResumed
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.util.Date
+import java.util.Locale
 
-private const val TAB_ME = "me"
-private const val TAB_PARTNER = "partner"
 private const val TAB_TOP = "top"
 
 @Composable
@@ -137,13 +142,12 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     val scope = rememberCoroutineScope()
     val messages = remember { Messages(SnackbarHostState(), scope) }
 
-    val myState by remember(me) { repo.itemsFlow(me) }.collectAsStateWithLifecycle(initialValue = null)
-    val partnerState by remember(partner) { partner?.let { repo.itemsFlow(it) } ?: flowOf(null) }
-        .collectAsStateWithLifecycle(initialValue = null)
-    val myProfile by remember(me) { repo.profileFlow(me) }.collectAsStateWithLifecycle(initialValue = null)
-    val partnerProfile by remember(partner) { partner?.let { repo.profileFlow(it) } ?: flowOf(null) }
-        .collectAsStateWithLifecycle(initialValue = null)
-    val partnerName = partnerProfile?.name ?: partner?.substringBefore("@") ?: ""
+    val myState = collect(me) { repo.itemsFlow(it) }
+    val partnerState = collect(partner) { repo.itemsFlow(it) }
+    val lists = remember(myState, partnerState) { listOfNotNull(myState, partnerState) }
+    val myProfile = collect(me) { repo.profileFlow(it) }
+    val partnerProfile = collect(partner) { repo.profileFlow(it) }
+    val partnerName = partner?.let { partnerProfile?.nameOr(it) ?: it.substringBefore("@") } ?: ""
     val nameOf: (String) -> String = { email ->
         when (email) {
             me -> myName
@@ -152,8 +156,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
         }
     }
 
-    var tab by rememberSaveable { mutableStateOf(TAB_ME) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(LIST_ME) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val myColor = myProfile?.color
     val partnerColor = partnerProfile?.color
@@ -167,20 +170,19 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     LaunchedEffect(me, myName) { repo.saveProfile(me, myName) }
     LaunchedEffect(Unit) { RefreshWorker.start(context) }
     LaunchedEffect(myState) { myState?.takeIf { it.error == null }?.let { PutAwayAlerts.sync(context, it.items) } }
-    LaunchedEffect(myState, partnerState) {
+    LaunchedEffect(lists) {
         // Only with both lists loaded: a reminder on a missing list would be cancelled.
-        val lists = listOfNotNull(myState, partnerState)
         if (lists.size == (if (partner == null) 1 else 2) && lists.all { it.error == null }) {
             TimedReminders.sync(context, lists.flatMap { it.items }, me)
         }
     }
-    LaunchedEffect(myProfile?.schedule) { myProfile?.let { Digest.sync(context, it.schedule) } }
-    LaunchedEffect(myState, partnerState, partnerName, myProfile?.color, partnerProfile?.color) {
+    LaunchedEffect(myProfile?.schedule) { myProfile?.schedule?.let { Digest.sync(context, it) } }
+    LaunchedEffect(lists, partnerName, myColor, partnerColor) {
         val mine = myState?.takeIf { it.error == null } ?: return@LaunchedEffect
         val sections = buildList {
-            add(StoredSection.of(LIST_ME, myName, myProfile?.color, mine.items))
+            add(StoredSection.of(LIST_ME, myName, myColor, mine.items))
             partnerState?.takeIf { it.error == null }?.let {
-                add(StoredSection.of(LIST_PARTNER, partnerName, partnerProfile?.color, it.items))
+                add(StoredSection.of(LIST_PARTNER, partnerName, partnerColor, it.items))
             }
         }
         val partnerMissing = partner != null && sections.none { it.key == LIST_PARTNER }
@@ -192,8 +194,8 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    val owner = LocalActivity.current as androidx.activity.ComponentActivity
-    var updateLater by remember { androidx.lifecycle.ViewModelProvider(owner)[UpdateLater::class.java].version }
+    val owner = LocalActivity.current as ComponentActivity
+    var updateLater by remember { ViewModelProvider(owner)[UpdateLater::class.java].version }
     var checkUpdates by remember { mutableLongStateOf(0L) }
     var update by remember { mutableStateOf<Updater.Release?>(null) }
     LaunchedEffect(checkUpdates) {
@@ -206,8 +208,8 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     }
 
     val tabs = buildList {
-        add(TAB_ME to myName)
-        if (partner != null) add(TAB_PARTNER to partnerName)
+        add(LIST_ME to myName)
+        if (partner != null) add(LIST_PARTNER to partnerName)
         add(TAB_TOP to "Top")
         add(MainActivity.TAB_REMINDERS to "Reminders")
     }
@@ -216,8 +218,8 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     // "What's changed": what the other person did since you last tapped Got it.
     var changesSeen by remember { mutableStateOf(ChangesSeen.get(context)) }
     val changesNow = rememberNow()
-    val changes = remember(myState, partnerState, changesSeen, changesNow, partnerName) {
-        val all = listOfNotNull(myState, partnerState).filter { it.error == null }.flatMap { it.items }
+    val changes = remember(lists, changesSeen, changesNow, partnerName) {
+        val all = lists.filter { it.error == null }.flatMap { it.items }
         // Not changesNow alone: it can be a minute old, and would hide what just came in.
         changesSince(all, changesSeen, maxOf(changesNow, System.currentTimeMillis()), me, nameOf)
     }
@@ -236,7 +238,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
         return
     }
 
-    val accent = if (tabs[selected].first == TAB_PARTNER) partnerColor else myColor
+    val accent = if (tabs[selected].first == LIST_PARTNER) partnerColor else myColor
     AccentTheme(accent) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -252,29 +254,16 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                     actions = {
-                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "Menu") }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Settings") },
-                                leadingIcon = { Icon(Icons.Default.Settings, null) },
-                                onClick = { menuOpen = false; showSettings = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Check for updates") },
-                                leadingIcon = { Icon(Icons.Default.Refresh, null) },
-                                onClick = { menuOpen = false; updateLater = null; checkUpdates = System.currentTimeMillis() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Sign out") },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null) },
-                                onClick = { menuOpen = false; onSignOut() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Version ${BuildConfig.VERSION_NAME}") },
-                                enabled = false,
-                                onClick = {},
-                            )
-                        }
+                        val entries = listOf(
+                            MenuEntry("Settings", Icons.Default.Settings) { showSettings = true },
+                            MenuEntry("Check for updates", Icons.Default.Refresh) {
+                                updateLater = null
+                                checkUpdates = System.currentTimeMillis()
+                            },
+                            MenuEntry("Sign out", Icons.AutoMirrored.Filled.ExitToApp, action = onSignOut),
+                            MenuEntry("Version ${BuildConfig.VERSION_NAME}", enabled = false),
+                        )
+                        Menu(entries) { onOpen -> IconButton(onClick = onOpen) { Icon(Icons.Default.MoreVert, "Menu") } }
                     },
                 )
             },
@@ -293,8 +282,8 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                 ) {
                     tabs.forEach { (id, label) ->
                         val tabColor = when (id) {
-                            TAB_ME -> myColor
-                            TAB_PARTNER -> partnerColor
+                            LIST_ME -> myColor
+                            LIST_PARTNER -> partnerColor
                             else -> null
                         }
                         Tab(
@@ -305,7 +294,7 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (tabColor != null) {
-                                        Box(Modifier.size(8.dp).clip(CircleShape).background(tabColor.main))
+                                        Dot(tabColor.main, 8.dp)
                                         Spacer(Modifier.width(6.dp))
                                     }
                                     Text(
@@ -321,23 +310,23 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                 }
                 tabStates.SaveableStateProvider(tabs[selected].first) {
                     when (tabs[selected].first) {
-                        TAB_ME -> ListTab(myState, "Your list") { inside, onOpen ->
+                        LIST_ME -> ListTab(myState, "Your list") { inside, onOpen ->
                             ListScreen(me, myState, inside, onOpen, me, myProfile?.schedule, nameOf, repo, messages)
                         }
-                        TAB_PARTNER -> ListTab(partnerState, "$partnerName's list") { inside, onOpen ->
+                        LIST_PARTNER -> ListTab(partnerState, "$partnerName's list") { inside, onOpen ->
                             ListScreen(partner!!, partnerState, inside, onOpen, me, myProfile?.schedule, nameOf, repo, messages)
                         }
                         TAB_TOP -> OverviewScreen(
                             sections = listOfNotNull(
-                                OverviewSection(TAB_ME, myName, myColor, myState),
-                                partner?.let { OverviewSection(TAB_PARTNER, partnerName, partnerColor, partnerState) },
+                                OverviewSection(LIST_ME, myName, myColor, myState),
+                                partner?.let { OverviewSection(LIST_PARTNER, partnerName, partnerColor, partnerState) },
                             ),
                             onOpen = { tab = it },
                         )
                         else -> RemindersScreen(
                             me = me,
                             partner = partner,
-                            lists = listOfNotNull(myState, partnerState),
+                            lists = lists,
                             schedule = myProfile?.schedule,
                             onSchedule = { repo.saveSchedule(me, it) },
                             nameOf = nameOf,
@@ -351,18 +340,23 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     }
 }
 
+/** The latest from [flow] for [email]. Null until there is something, or without an [email]. */
+@Composable
+private fun <T> collect(email: String?, flow: (String) -> Flow<T>): T? =
+    remember(email) { email?.let(flow) ?: flowOf(null) }.collectAsStateWithLifecycle(initialValue = null).value
+
 /**
  * The version you answered "Later" to. Its card is hidden until the app starts again, or you ask.
  * A ViewModel, because it survives a rotation but not the end of the app.
  */
-class UpdateLater : androidx.lifecycle.ViewModel() {
+class UpdateLater : ViewModel() {
     val version = mutableStateOf<String?>(null)
 }
 
 @Composable
 private fun UpdateBanner(release: Updater.Release, onLater: () -> Unit) {
     val context = LocalContext.current
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
     // A check during a download can find a newer version, but the card stays on the one it's downloading.
@@ -411,57 +405,25 @@ private fun UpdateBanner(release: Updater.Release, onLater: () -> Unit) {
     }
 }
 
-/**
- * Current time, refreshed as each minute starts and when the app comes back to the front, so put-away items
- * reappear on time and a reminder that just rang isn't still listed as coming up.
- */
-@Composable
-private fun rememberNow(): Long {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(60_000 - System.currentTimeMillis() % 60_000)
-            now = System.currentTimeMillis()
-        }
-    }
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-        now = System.currentTimeMillis()
-        onPauseOrDispose { }
-    }
-    return now
-}
-
-@Composable
-private fun Subtle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
 @Composable
 private fun SwipeBackground(direction: SwipeToDismissBoxValue) {
-    val (color, icon, label, align) = when (direction) {
-        SwipeToDismissBoxValue.StartToEnd ->
-            listOf(MaterialTheme.colorScheme.primary, Icons.Default.Check, "Done", Alignment.CenterStart)
-        SwipeToDismissBoxValue.EndToStart ->
-            listOf(MaterialTheme.colorScheme.primaryContainer, Icons.Default.DateRange, "Put away", Alignment.CenterEnd)
-        SwipeToDismissBoxValue.Settled -> listOf(Color.Transparent, null, "", Alignment.Center)
+    val done = direction == SwipeToDismissBoxValue.StartToEnd
+    val colors = MaterialTheme.colorScheme
+    val background = when (direction) {
+        SwipeToDismissBoxValue.StartToEnd -> colors.primary
+        SwipeToDismissBoxValue.EndToStart -> colors.primaryContainer
+        SwipeToDismissBoxValue.Settled -> Color.Transparent
     }
-    color as Color
-    val onColor = if (direction == SwipeToDismissBoxValue.StartToEnd) MaterialTheme.colorScheme.onPrimary
-    else MaterialTheme.colorScheme.onPrimaryContainer
     Box(
-        Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium).background(color).padding(horizontal = 20.dp),
-        contentAlignment = align as Alignment,
+        Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium).background(background).padding(horizontal = 20.dp),
+        contentAlignment = if (done) Alignment.CenterStart else Alignment.CenterEnd,
     ) {
-        if (icon != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon as ImageVector, null, tint = onColor)
-                Spacer(Modifier.width(6.dp))
-                Text(label as String, color = onColor, style = MaterialTheme.typography.labelLarge)
-            }
+        if (direction == SwipeToDismissBoxValue.Settled) return@Box
+        val onBackground = if (done) colors.onPrimary else colors.onPrimaryContainer
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (done) Icons.Default.Check else Icons.Default.DateRange, null, tint = onBackground)
+            Spacer(Modifier.width(6.dp))
+            Text(if (done) "Done" else "Put away", color = onBackground, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -493,10 +455,10 @@ private fun ListScreen(
     val scope = rememberCoroutineScope()
     val now = rememberNow()
 
-    val all = state?.items.orEmpty().filter { !it.deleted && it.parent == inside?.id }
-    val active = all.filter { it.isActive(now) }
-    val away = all.filter { it.isPutAway(now) }.sortedBy { it.putAwayUntil }
-    val done = all.filter { it.done }.sortedByDescending { it.doneAt }
+    val all = remember(state, inside?.id) { state?.items.orEmpty().filter { !it.deleted && it.parent == inside?.id } }
+    val active = remember(all, now) { all.filter { it.isActive(now) } }
+    val away = remember(all, now) { all.filter { it.isPutAway(now) }.sortedBy { it.putAwayUntil } }
+    val done = remember(all) { all.filter { it.done }.sortedByDescending { it.doneAt } }
 
     // Local copy so dragging feels instant; saved to Firestore when the drag ends.
     var ordered by remember(owner) { mutableStateOf(active) }
@@ -567,12 +529,6 @@ private fun ListScreen(
         if (!item.isList) onOpen(item.id)
     }
 
-    fun byWho(email: String?) = when {
-        email.isNullOrBlank() -> ""
-        email == me -> " by you"
-        else -> " by ${nameOf(email)}"
-    }
-
     fun deleteWithUndo(item: Item) {
         repo.delete(owner, item.id, me)
         messages.undoable("Deleted", item.text) { repo.undelete(owner, item.id) }
@@ -610,7 +566,8 @@ private fun ListScreen(
         ordered = latest
         if (dropped == null || ids == idsBeforeDrag) return
         val others = latest - dropped
-        val above = ids.take(ids.indexOf(id)).lastOrNull { a -> others.any { it.id == a } }
+        val otherIds = others.map { it.id }.toSet()
+        val above = ids.take(ids.indexOf(id)).lastOrNull { it in otherIds }
         ordered = others.toMutableList().apply { add(indexOfFirst { it.id == above } + 1, dropped) }
         repo.reorder(owner, ordered.map { it.id })
     }
@@ -653,7 +610,7 @@ private fun ListScreen(
                 }
             }
         }
-        items(ordered, key = { it.id }) { item ->
+        itemsIndexed(ordered, key = { _, item -> item.id }) { position, item ->
             ReorderableItem(reorderState, key = item.id) { isDragging ->
                 val completing = item.id in completingIds
                 val current by rememberUpdatedState(item) // the swipe state keeps its first callback
@@ -707,7 +664,7 @@ private fun ListScreen(
                                 item = item,
                                 onRename = { editingId = item.id },
                                 onToggleList = { toggleList(item) },
-                                position = ordered.indexOfFirst { it.id == item.id },
+                                position = position,
                                 count = ordered.size,
                                 onMove = { to -> move(item, to) },
                                 onPutAway = { puttingAway = item },
@@ -743,71 +700,31 @@ private fun ListScreen(
             }
         }
 
-        if (away.isNotEmpty()) {
-            item(key = "away-header") {
-                SectionHeader("Put away (${away.size})", showAway) { showAway = !showAway }
-            }
-            if (showAway) {
-                items(away, key = { "away-" + it.id }) { item ->
-                    Card(
-                        modifier = Modifier.animateItem().padding(horizontal = 14.dp, vertical = 4.dp),
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(
-                                Modifier.weight(1f).then(
-                                    if (item.isList) Modifier.clickable { onOpen(item.id) } else Modifier
-                                ),
-                            ) {
-                                Text(item.text)
-                                if (item.isList) InsideCount(item)
-                                Subtle(
-                                    "Put away ${formatDay(item.putAwayAt)}${byWho(item.putAwayBy)} · " +
-                                        "back ${formatDay(item.putAwayUntil)}"
-                                )
-                            }
-                            TextButton(onClick = { bringBack(item) }) { Text("Bring back") }
-                            BellButton(belled(item)) { bellingId = item.id }
-                            IconButton(onClick = { deleteWithUndo(item) }) { Icon(Icons.Default.Delete, "Delete") }
-                        }
-                    }
+        section("away", "Put away", away, showAway, onToggle = { showAway = !showAway }) { item ->
+            ClosedCard(MaterialTheme.colorScheme.secondaryContainer, PaddingValues(start = 16.dp, top = 6.dp, bottom = 6.dp)) {
+                Column(Modifier.weight(1f).then(if (item.isList) Modifier.clickable { onOpen(item.id) } else Modifier)) {
+                    Text(item.text)
+                    if (item.isList) InsideCount(item)
+                    Subtle(statusLine(item, now, me, nameOf, null))
                 }
+                TextButton(onClick = { bringBack(item) }) { Text("Bring back") }
+                BellButton(belled(item)) { bellingId = item.id }
+                IconButton(onClick = { deleteWithUndo(item) }) { Icon(Icons.Default.Delete, "Delete") }
             }
         }
-
-        if (done.isNotEmpty()) {
-            item(key = "done-header") {
-                SectionHeader("Done (${done.size})", showDone) { showDone = !showDone }
-            }
-            if (showDone) {
-                items(done, key = { "done-" + it.id }) { item ->
-                    Card(
-                        modifier = Modifier.animateItem().padding(horizontal = 14.dp, vertical = 4.dp),
-                        shape = MaterialTheme.shapes.medium,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = true, onCheckedChange = { reopen(item) })
-                            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                                Text(
-                                    item.text,
-                                    textDecoration = TextDecoration.LineThrough,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                if (item.isList) Subtle(insideCount(item))
-                                Subtle("Completed ${formatDay(item.doneAt)}${byWho(item.doneBy)}")
-                            }
-                            IconButton(onClick = { deleteWithUndo(item) }) { Icon(Icons.Default.Delete, "Delete") }
-                        }
-                    }
+        section("done", "Done", done, showDone, onToggle = { showDone = !showDone }) { item ->
+            ClosedCard(MaterialTheme.colorScheme.surfaceContainerHigh, PaddingValues(start = 2.dp)) {
+                Checkbox(checked = true, onCheckedChange = { reopen(item) })
+                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    Text(
+                        item.text,
+                        textDecoration = TextDecoration.LineThrough,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (item.isList) Subtle(insideCount(item))
+                    Subtle(statusLine(item, now, me, nameOf, null))
                 }
+                IconButton(onClick = { deleteWithUndo(item) }) { Icon(Icons.Default.Delete, "Delete") }
             }
         }
         item(key = "nav-space") { BottomBarSpacer() }
@@ -843,6 +760,32 @@ private fun ListScreen(
     }
 }
 
+/** Items under a header that shows and hides them. Nothing at all without items. */
+private fun LazyListScope.section(
+    key: String,
+    title: String,
+    items: List<Item>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    card: @Composable LazyItemScope.(Item) -> Unit,
+) {
+    if (items.isEmpty()) return
+    item(key = "$key-header") { SectionHeader("$title (${items.size})", expanded, onToggle) }
+    if (expanded) items(items, key = { "$key-${it.id}" }) { card(it) }
+}
+
+/** The card of an item that is put away or done. */
+@Composable
+private fun LazyItemScope.ClosedCard(color: Color, padding: PaddingValues, content: @Composable RowScope.() -> Unit) {
+    Card(
+        modifier = Modifier.animateItem().padding(horizontal = 14.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = color),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(padding), verticalAlignment = Alignment.CenterVertically, content = content)
+    }
+}
+
 private class OverviewSection(val tab: String, val name: String, val color: AccentColor?, val state: ListState?)
 
 @Composable
@@ -862,7 +805,7 @@ private fun OverviewScreen(sections: List<OverviewSection>, onOpen: (String) -> 
                 ) {
                     Column(Modifier.padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(12.dp).clip(CircleShape).background(section.color?.main ?: MaterialTheme.colorScheme.primary))
+                            Dot(section.color?.main ?: MaterialTheme.colorScheme.primary, 12.dp)
                             Spacer(Modifier.width(8.dp))
                             Text(section.name, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
                         }
@@ -906,83 +849,52 @@ private fun OverviewScreen(sections: List<OverviewSection>, onOpen: (String) -> 
 @Composable
 private fun SettingsScreen(myColor: AccentColor?, onColor: (AccentColor) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = TopAndSides,
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings", style = MaterialTheme.typography.headlineSmall) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
-        },
-    ) { padding ->
-        Column(
-            Modifier.padding(padding).padding(horizontal = 20.dp).fillMaxSize().verticalScroll(rememberScrollState()),
-        ) {
-            Text("Your color", style = MaterialTheme.typography.titleMedium)
-            Subtle("Tints your list, your tab and your part of the widget, on both phones.")
-            Spacer(Modifier.height(12.dp))
-            AccentColor.entries.chunked(4).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    row.forEach { c ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(6.dp)) {
-                            Box(
-                                Modifier.size(48.dp).clip(CircleShape).background(c.main)
-                                    .then(
-                                        if (c == myColor) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                        else Modifier
-                                    )
-                                    .clickable { onColor(c) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (c == myColor) Icon(Icons.Default.Check, null, tint = Color.White)
-                            }
-                            Text(c.label, style = MaterialTheme.typography.labelMedium)
+    val back: @Composable () -> Unit = {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+    }
+    SettingsPage("Settings", navigationIcon = back) {
+        Heading("Your color")
+        Subtle("Tints your list, your tab and your part of the widget, on both phones.")
+        Spacer(Modifier.height(12.dp))
+        AccentColor.entries.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                row.forEach { c ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(6.dp)) {
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape).background(c.main)
+                                .then(
+                                    if (c == myColor) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                    else Modifier
+                                )
+                                .clickable { onColor(c) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (c == myColor) Icon(Icons.Default.Check, null, tint = Color.White)
                         }
+                        Text(c.label, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
-
-            Spacer(Modifier.height(24.dp))
-            Text("Theme", style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThemeMode.entries.forEach { m ->
-                    FilterChip(
-                        selected = LookPrefs.themeMode == m,
-                        onClick = { LookPrefs.setThemeMode(context, m) },
-                        label = { Text(m.label) },
-                    )
-                }
-            }
-
-            if (Build.VERSION.SDK_INT >= 31) {
-                Spacer(Modifier.height(24.dp))
-                Text("Background colors", style = MaterialTheme.typography.titleMedium)
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !LookPrefs.wallpaperColors,
-                        onClick = { LookPrefs.setWallpaperColors(context, false) },
-                        label = { Text("App palette") },
-                    )
-                    FilterChip(
-                        selected = LookPrefs.wallpaperColors,
-                        onClick = { LookPrefs.setWallpaperColors(context, true) },
-                        label = { Text("Match wallpaper") },
-                    )
-                }
-                Subtle("Theme and background apply to this phone only.")
-            }
-
-            Spacer(Modifier.height(24.dp))
-            Text("Widget", style = MaterialTheme.typography.titleMedium)
-            Subtle("Widget settings live on the widget: long-press it on your home screen → Settings.")
-            Spacer(Modifier.height(24.dp))
-            BottomBarSpacer()
         }
+
+        Spacer(Modifier.height(24.dp))
+        Heading("Theme")
+        ChipRow(ThemeMode.entries, LookPrefs.themeMode, { it.label }) { LookPrefs.setThemeMode(context, it) }
+
+        if (Build.VERSION.SDK_INT >= 31) {
+            Spacer(Modifier.height(24.dp))
+            Heading("Background colors")
+            ChipRow(listOf(false, true), LookPrefs.wallpaperColors, { if (it) "Match wallpaper" else "App palette" }) {
+                LookPrefs.setWallpaperColors(context, it)
+            }
+            Subtle("Theme and background apply to this phone only.")
+        }
+
+        Spacer(Modifier.height(24.dp))
+        Heading("Widget")
+        Subtle("Widget settings live on the widget: long-press it on your home screen → Settings.")
+        Spacer(Modifier.height(24.dp))
+        BottomBarSpacer()
     }
 }
 
@@ -1001,22 +913,23 @@ private fun RemindersScreen(
     val now = rememberNow()
     var bellingId by rememberSaveable { mutableStateOf<String?>(null) }
     fun rang(item: Item) = TimedReminders.rangFor(context, item, me, now)
-    val all = lists.flatMap { it.items }
-    val places = remember(lists, now) { positions(all, now) }
+    val all = remember(lists) { lists.flatMap { it.items } }
+    val places = remember(all, now) { positions(all, now) }
     // What rang comes first and stays a week, so a reminder you swiped away can still be found.
-    val mine = all.filter { me in it.watchers || it.reminderFor(me, now) != null || rang(it) != null }
-        .sortedBy { rang(it) ?: it.reminderFor(me, now) ?: Long.MAX_VALUE }
-    val theirs = partner?.let { p -> all.filter { p in it.watchers } }.orEmpty()
+    // Derived, because a reminder can also ring in between.
+    val mine by remember(all, me, now) {
+        derivedStateOf {
+            all.map { it to (rang(it) ?: it.reminderFor(me, now)) }
+                .filter { (item, at) -> at != null || me in item.watchers }
+                .sortedBy { (_, at) -> at ?: Long.MAX_VALUE }
+                .map { (item, _) -> item }
+        }
+    }
+    val theirs = remember(all, partner) { all.filter { partner in it.watchers } }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
         item(key = "schedule") { ScheduleCard(schedule ?: Schedule(), onSchedule) }
-        item(key = "mine-header") {
-            Text(
-                "Your reminders",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
-            )
-        }
+        item(key = "mine-header") { Heading("Your reminders", Modifier.padding(top = 16.dp, bottom = 4.dp)) }
         if (mine.isEmpty()) {
             item(key = "mine-empty") {
                 Subtle("Tap the bell on any item, on either list, and pick when to be reminded.")
@@ -1041,24 +954,13 @@ private fun RemindersScreen(
                     Subtle(statusLine(item, now, me, nameOf, places[item.id]))
                 }
                 BellButton(true) {
-                    if (item.endedBy != null) {
-                        repo.setWatching(item.owner, item.id, me, false)
-                        messages.undoable("Took", item.text, " out of your check-in") {
-                            repo.setWatching(item.owner, item.id, me, true)
-                        }
-                    } else {
-                        bellingId = item.id
-                    }
+                    if (item.endedBy != null) leaveCheckIn(item, me, repo, messages) else bellingId = item.id
                 }
             }
         }
         if (partner != null && theirs.isNotEmpty()) {
             item(key = "theirs-header") {
-                Text(
-                    "${nameOf(partner)}'s reminders",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
-                )
+                Heading("${nameOf(partner)}'s reminders", Modifier.padding(top = 16.dp, bottom = 4.dp))
             }
             items(theirs, key = { "theirs-" + it.owner + it.id }) { item ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -1081,10 +983,8 @@ private fun RemindersScreen(
 private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
     val context = LocalContext.current
     var pickTime by remember { mutableStateOf(false) }
-    var dayMenu by remember { mutableStateOf(false) }
-    val time = java.time.LocalTime.of(schedule.hour, schedule.minute)
-    val timeText = time.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
-    val weekdays = java.time.DayOfWeek.entries
+    val timeText = LocalTime.of(schedule.hour, schedule.minute).format(DateTimeFormatter.ofPattern("h:mm a"))
+    fun name(day: DayOfWeek) = day.getDisplayName(TextStyle.FULL, Locale.getDefault())
 
     // Checked again on every return to the app, e.g. from the phone's settings.
     var notificationsOn by remember { mutableStateOf(true) }
@@ -1103,49 +1003,21 @@ private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
                 )
                 TextButton(onClick = { Notify.openSettings(context) }) { Text("Turn on notifications") }
             }
-            Text("Regular check-in", style = MaterialTheme.typography.titleMedium)
+            Heading("Regular check-in")
             Subtle("A notification about one of the items in your check-in. They take turns, so each one comes up.")
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Repeat.entries.forEach { r ->
-                    FilterChip(
-                        selected = schedule.repeat == r,
-                        onClick = { onSchedule(schedule.copy(repeat = r)) },
-                        label = { Text(r.label) },
-                    )
-                }
-            }
+            ChipRow(Repeat.entries, schedule.repeat, { it.label }, gap = 6.dp) { onSchedule(schedule.copy(repeat = it)) }
             if (schedule.repeat != Repeat.OFF) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     when (schedule.repeat) {
                         Repeat.WEEKLY -> {
                             Text("Every")
-                            Column {
-                                TextButton(onClick = { dayMenu = true }) {
-                                    Text(weekdays[schedule.dayOfWeek - 1].getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()))
-                                }
-                                DropdownMenu(expanded = dayMenu, onDismissRequest = { dayMenu = false }) {
-                                    weekdays.forEach { d ->
-                                        DropdownMenuItem(
-                                            text = { Text(d.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())) },
-                                            onClick = { dayMenu = false; onSchedule(schedule.copy(dayOfWeek = d.value)) },
-                                        )
-                                    }
-                                }
-                            }
+                            val days = DayOfWeek.entries.map { MenuEntry(name(it)) { onSchedule(schedule.copy(dayOfWeek = it.value)) } }
+                            Menu(days) { onOpen -> TextButton(onClick = onOpen) { Text(name(DayOfWeek.of(schedule.dayOfWeek))) } }
                         }
                         Repeat.MONTHLY -> {
                             Text("On day")
-                            Column {
-                                TextButton(onClick = { dayMenu = true }) { Text("${schedule.dayOfMonth}") }
-                                DropdownMenu(expanded = dayMenu, onDismissRequest = { dayMenu = false }) {
-                                    (1..31).forEach { d ->
-                                        DropdownMenuItem(
-                                            text = { Text("$d") },
-                                            onClick = { dayMenu = false; onSchedule(schedule.copy(dayOfMonth = d)) },
-                                        )
-                                    }
-                                }
-                            }
+                            val days = (1..31).map { MenuEntry("$it") { onSchedule(schedule.copy(dayOfMonth = it)) } }
+                            Menu(days) { onOpen -> TextButton(onClick = onOpen) { Text("${schedule.dayOfMonth}") } }
                         }
                         else -> Text("Every day")
                     }
@@ -1162,19 +1034,11 @@ private fun ScheduleCard(schedule: Schedule, onSchedule: (Schedule) -> Unit) {
     }
 
     if (pickTime) {
-        val state = androidx.compose.material3.rememberTimePickerState(schedule.hour, schedule.minute, false)
-        AlertDialog(
-            onDismissRequest = { pickTime = false },
-            title = { Text("Reminder time") },
-            text = { androidx.compose.material3.TimePicker(state = state) },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickTime = false
-                    onSchedule(schedule.copy(hour = state.hour, minute = state.minute))
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Cancel") } },
-        )
+        val state = rememberTimePickerState(schedule.hour, schedule.minute, false)
+        SimpleDialog("Reminder time", onDismiss = { pickTime = false }, confirm = "OK", onConfirm = {
+            pickTime = false
+            onSchedule(schedule.copy(hour = state.hour, minute = state.minute))
+        }) { TimePicker(state) }
     }
 }
 
@@ -1221,28 +1085,20 @@ private fun ItemMenu(
     onPutAway: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
-    Box { // so the menu opens at the button, not at the start of the row
-        IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            // Tapping a list opens it, so its name is edited from here.
-            if (item.isList) DropdownMenuItem(text = { Text("Rename…") }, onClick = { open = false; onRename() })
-            if (!item.isList) {
-                DropdownMenuItem(text = { Text("Turn into a list") }, onClick = { open = false; onToggleList() })
-            } else if (item.insideTotal == 0) {
-                DropdownMenuItem(text = { Text("Turn back into an item") }, onClick = { open = false; onToggleList() })
-            }
-            if (position > 0) {
-                DropdownMenuItem(text = { Text("Move to top") }, onClick = { open = false; onMove(0) })
-                DropdownMenuItem(text = { Text("Move up") }, onClick = { open = false; onMove(position - 1) })
-            }
-            if (position < count - 1) {
-                DropdownMenuItem(text = { Text("Move down") }, onClick = { open = false; onMove(position + 1) })
-            }
-            DropdownMenuItem(text = { Text("Put away…") }, onClick = { open = false; onPutAway() })
-            DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
+    val entries = buildList {
+        // Tapping a list opens it, so its name is edited from here.
+        if (item.isList) add(MenuEntry("Rename…", action = onRename))
+        if (!item.isList) add(MenuEntry("Turn into a list", action = onToggleList))
+        else if (item.insideTotal == 0) add(MenuEntry("Turn back into an item", action = onToggleList))
+        if (position > 0) {
+            add(MenuEntry("Move to top") { onMove(0) })
+            add(MenuEntry("Move up") { onMove(position - 1) })
         }
+        if (position < count - 1) add(MenuEntry("Move down") { onMove(position + 1) })
+        add(MenuEntry("Put away…", action = onPutAway))
+        add(MenuEntry("Delete", action = onDelete))
     }
+    Menu(entries) { onOpen -> IconButton(onClick = onOpen) { Icon(Icons.Default.MoreVert, "More") } }
 }
 
 @Composable
@@ -1264,16 +1120,18 @@ private fun SectionHeader(title: String, expanded: Boolean, onToggle: () -> Unit
 @Composable
 private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf(initial) }
+    // The other person can change [initial] while the dialog is open.
+    val opened = rememberSaveable { initial }
+    val edited = text != opened
     AlertDialog(
-        onDismissRequest = askBeforeDiscarding(changed = isEdited(text, initial), onDiscard = onDismiss),
+        onDismissRequest = askBeforeDiscarding(edited, onDiscard = onDismiss),
         // A stray tap next to the dialog shouldn't throw an edit away.
-        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = !isEdited(text, initial)),
+        properties = DialogProperties(dismissOnClickOutside = !edited),
         title = { Text("Edit") },
         text = { OutlinedTextField(value = text, onValueChange = { text = it }) },
         confirmButton = {
             // Without an edit there's nothing to save, and saving could undo the other person's.
-            val opened = rememberSaveable { initial }
-            TextButton(enabled = text.isNotBlank(), onClick = { if (text == opened) onDismiss() else onSave(text.trim()) }) { Text("Save") }
+            TextButton(enabled = text.isNotBlank(), onClick = { if (edited) onSave(text.trim()) else onDismiss() }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -1284,21 +1142,12 @@ private fun EditDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
     }
 }
 
-/** Whether you changed [text] since the dialog opened. The other person can change [initial] meanwhile. */
-@Composable
-private fun isEdited(text: String, initial: String): Boolean = text != rememberSaveable { initial }
-
 /** What Back does in a dialog: closes it, or asks first if something was [changed]. */
 @Composable
 private fun askBeforeDiscarding(changed: Boolean, onDiscard: () -> Unit): () -> Unit {
     var asking by remember { mutableStateOf(false) }
     if (asking) {
-        AlertDialog(
-            onDismissRequest = { asking = false },
-            title = { Text("Discard your changes?") },
-            confirmButton = { TextButton(onClick = onDiscard) { Text("Discard") } },
-            dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep editing") } },
-        )
+        SimpleDialog("Discard your changes?", { asking = false }, "Keep editing", confirm = "Discard", onConfirm = onDiscard)
     }
     return { if (changed) asking = true else onDiscard() }
 }
@@ -1314,27 +1163,7 @@ private fun PutAwayDialog(onDismiss: () -> Unit, onPick: (Date) -> Unit) {
     val today = Instant.ofEpochMilli(rememberNow()).atZone(ZoneId.systemDefault()).toLocalDate()
 
     if (pickDate) {
-        val todayUtc by rememberUpdatedState(today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = today.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis > todayUtc
-            },
-        )
-        DatePickerDialog(
-            onDismissRequest = onDismiss,
-            confirmButton = {
-                TextButton(
-                    enabled = pickerState.selectedDateMillis.let { it != null && it > todayUtc },
-                    onClick = {
-                        val day = Instant.ofEpochMilli(pickerState.selectedDateMillis!!)
-                            .atZone(ZoneOffset.UTC).toLocalDate()
-                        onPick(morningOf(day))
-                    },
-                ) { Text("Put away") }
-            },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        ) { DatePicker(pickerState) }
+        DayDialog(first = today.plusDays(1), confirm = "Put away", onDismiss = onDismiss) { onPick(morningOf(it)) }
         return
     }
 
@@ -1345,23 +1174,13 @@ private fun PutAwayDialog(onDismiss: () -> Unit, onPick: (Date) -> Unit) {
         "In 2 weeks" to today.plusWeeks(2),
         "In a month" to today.plusMonths(1),
     )
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Put away until…") },
-        text = {
-            Column {
-                Subtle("It's hidden until then, and the list's owner gets a notification that morning.")
-                choices.forEach { (label, day) ->
-                    TextButton(onClick = { onPick(morningOf(day)) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("$label (${formatDay(morningOf(day))})", modifier = Modifier.fillMaxWidth())
-                    }
-                }
-                TextButton(onClick = { pickDate = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Pick a date…", modifier = Modifier.fillMaxWidth())
-                }
+    SimpleDialog("Put away until…", onDismiss) {
+        Column {
+            Subtle("It's hidden until then, and the list's owner gets a notification that morning.")
+            choices.forEach { (label, day) ->
+                Choice("$label (${formatDay(morningOf(day))})") { onPick(morningOf(day)) }
             }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            Choice("Pick a date…") { pickDate = true }
+        }
+    }
 }

@@ -3,22 +3,16 @@
 package io.github.monticorethelion.importantthings
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.TimePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,9 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import java.util.Date
@@ -91,6 +83,12 @@ fun quickTimes(now: ZonedDateTime): List<Pair<String, ZonedDateTime>> = buildLis
     add("Tomorrow morning" to now.toLocalDate().plusDays(1).atTime(9, 0).atZone(now.zone))
 }
 
+/** Takes [item] out of your regular check-in. */
+fun leaveCheckIn(item: Item, me: String, repo: Repo, messages: Messages) {
+    repo.setWatching(item.owner, item.id, me, false)
+    messages.undoable("Took", item.text, " out of your check-in") { repo.setWatching(item.owner, item.id, me, true) }
+}
+
 private enum class BellStep { MENU, DATE, TIME, CHECK_IN }
 
 /**
@@ -110,6 +108,7 @@ fun BellDialog(
     val context = LocalContext.current
     var step by remember { mutableStateOf(BellStep.MENU) }
     var day by remember { mutableStateOf(LocalDate.now()) }
+    rememberNow() // looks at the time again each minute, as times on offer pass
     val now = ZonedDateTime.now()
     val current = item.reminderFor(me, now.toInstant().toEpochMilli())
     val rang = TimedReminders.rangFor(context, item, me, now.toInstant().toEpochMilli())
@@ -128,82 +127,50 @@ fun BellDialog(
     }
 
     when (step) {
-        BellStep.MENU -> AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("When should I remind you?") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        "Only your phone will ring. The item stays on the list.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (current != null) {
-                        Choice("Cancel the reminder for ${formatDayTime(current)}") {
-                            repo.setReminder(item.owner, item.id, me, null)
-                            messages.undoable("Cancelled the reminder for", item.text) {
-                                repo.setReminder(item.owner, item.id, me, Date(current))
-                            }
-                            onDismiss()
+        BellStep.MENU -> SimpleDialog("When should I remind you?", onDismiss, dismiss = "Close") {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Subtle("Only your phone will ring. The item stays on the list.")
+                if (current != null) {
+                    Choice("Cancel the reminder for ${formatDayTime(current)}") {
+                        repo.setReminder(item.owner, item.id, me, null)
+                        messages.undoable("Cancelled the reminder for", item.text) {
+                            repo.setReminder(item.owner, item.id, me, Date(current))
                         }
+                        onDismiss()
                     }
-                    if (rang != null) {
-                        Choice("Clear the reminder from ${formatDayTime(rang)}") {
-                            repo.setReminder(item.owner, item.id, me, null)
-                            messages.show("Reminder cleared")
-                            onDismiss()
-                        }
+                }
+                if (rang != null) {
+                    Choice("Clear the reminder from ${formatDayTime(rang)}") {
+                        repo.setReminder(item.owner, item.id, me, null)
+                        messages.show("Reminder cleared")
+                        onDismiss()
                     }
-                    quickTimes(now).forEach { (label, at) ->
-                        Choice("$label (${formatDayTime(at.toInstant().toEpochMilli())})") { remind(at) }
+                }
+                quickTimes(now).forEach { (label, at) ->
+                    Choice("$label (${formatDayTime(at.toInstant().toEpochMilli())})") { remind(at) }
+                }
+                Choice("Pick a date and time…") { step = BellStep.DATE }
+                if (watching) {
+                    Choice("Remove from my regular check-in") {
+                        leaveCheckIn(item, me, repo, messages)
+                        onDismiss()
                     }
-                    Choice("Pick a date and time…") { step = BellStep.DATE }
-                    if (watching) {
-                        Choice("Remove from my regular check-in") {
-                            repo.setWatching(item.owner, item.id, me, false)
-                            messages.undoable("Took", item.text, " out of your check-in") {
-                                repo.setWatching(item.owner, item.id, me, true)
-                            }
-                            onDismiss()
-                        }
-                    } else {
-                        Choice("Include in my regular check-in") {
-                            if (schedule?.repeat == Repeat.OFF) {
-                                step = BellStep.CHECK_IN
-                            } else {
-                                repo.setWatching(item.owner, item.id, me, true)
-                                confirm("Added to your check-in")
-                            }
+                } else {
+                    Choice("Include in my regular check-in") {
+                        if (schedule?.repeat == Repeat.OFF) {
+                            step = BellStep.CHECK_IN
+                        } else {
+                            repo.setWatching(item.owner, item.id, me, true)
+                            confirm("Added to your check-in")
                         }
                     }
                 }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        )
+            }
+        }
 
-        BellStep.DATE -> {
-            val today = LocalDate.now()
-            fun utc(d: LocalDate) = d.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-            val state = rememberDatePickerState(
-                initialSelectedDateMillis = utc(today),
-                selectableDates = object : SelectableDates {
-                    override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= utc(today)
-                },
-            )
-            DatePickerDialog(
-                onDismissRequest = onDismiss,
-                confirmButton = {
-                    TextButton(
-                        enabled = state.selectedDateMillis != null,
-                        onClick = {
-                            day = Instant.ofEpochMilli(state.selectedDateMillis!!).atZone(ZoneOffset.UTC).toLocalDate()
-                            step = BellStep.TIME
-                        },
-                    ) { Text("Next") }
-                },
-                dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-            ) { DatePicker(state) }
+        BellStep.DATE -> DayDialog(first = remember { LocalDate.now() }, confirm = "Next", onDismiss = onDismiss) {
+            day = it
+            step = BellStep.TIME
         }
 
         BellStep.TIME -> {
@@ -211,64 +178,36 @@ fun BellDialog(
             val state = rememberTimePickerState(start.hour, 0, false)
             val at = day.atTime(state.hour, state.minute).atZone(now.zone)
             val passed = !at.isAfter(now)
-            TimeDialog(
-                title = "What time?",
-                note = if (passed) "That time has already passed." else formatDayTime(at.toInstant().toEpochMilli()),
-                confirm = "Set reminder",
-                enabled = !passed,
-                onDismiss = onDismiss,
-                // Checked again: the time may have passed while the dialog was open.
-                onConfirm = { if (at.isAfter(ZonedDateTime.now())) remind(at) },
-            ) { TimePicker(state) }
+            // Checked again on the tap: the time may have passed while the dialog was open.
+            SimpleDialog("What time?", onDismiss, confirm = "Set reminder", enabled = !passed, onConfirm = {
+                if (at.isAfter(ZonedDateTime.now())) remind(at)
+            }) {
+                TimeChoice(if (passed) "That time has already passed." else formatDayTime(at.toInstant().toEpochMilli()), state)
+            }
         }
 
         BellStep.CHECK_IN -> {
             val base = schedule ?: Schedule()
             val state = rememberTimePickerState(base.hour, base.minute, false)
-            TimeDialog(
-                title = "When should I check in?",
-                note = "Your check-ins are off. Pick a daily time to turn them on. " +
-                    "You can change it to weekly or monthly under Reminders.",
-                confirm = "Turn on",
-                enabled = true,
-                onDismiss = onDismiss,
-                onConfirm = {
-                    repo.saveSchedule(me, base.copy(repeat = Repeat.DAILY, hour = state.hour, minute = state.minute))
-                    repo.setWatching(item.owner, item.id, me, true)
-                    confirm("Added to your daily check-in")
-                },
-            ) { TimePicker(state) }
+            SimpleDialog("When should I check in?", onDismiss, confirm = "Turn on", onConfirm = {
+                repo.saveSchedule(me, base.copy(repeat = Repeat.DAILY, hour = state.hour, minute = state.minute))
+                repo.setWatching(item.owner, item.id, me, true)
+                confirm("Added to your daily check-in")
+            }) {
+                TimeChoice(
+                    "Your check-ins are off. Pick a daily time to turn them on. " +
+                        "You can change it to weekly or monthly under Reminders.",
+                    state,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun Choice(label: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Text(label, modifier = Modifier.fillMaxWidth())
+private fun TimeChoice(note: String, state: TimePickerState) {
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        Text(note, style = MaterialTheme.typography.bodyMedium)
+        TimePicker(state)
     }
-}
-
-@Composable
-private fun TimeDialog(
-    title: String,
-    note: String,
-    confirm: String,
-    enabled: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
-    picker: @Composable () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(note, style = MaterialTheme.typography.bodyMedium)
-                picker()
-            }
-        },
-        confirmButton = { TextButton(enabled = enabled, onClick = onConfirm) { Text(confirm) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }

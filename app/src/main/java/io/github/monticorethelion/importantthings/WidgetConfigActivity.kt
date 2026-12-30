@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
-
 package io.github.monticorethelion.importantthings
 
 import android.appwidget.AppWidgetManager
@@ -12,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,34 +20,23 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -122,90 +110,59 @@ private fun WidgetConfigScreen(
     onSave: (WidgetConfig) -> Unit,
 ) {
     var config by remember { mutableStateOf(initial) }
-    var previewHeight by remember { mutableIntStateOf(250) }
+    var previewSize by remember { mutableStateOf(previewSizes[2]) }
     val order = (config.order + sections.map { it.key }).distinct().filter { key -> sections.any { it.key == key } }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = TopAndSides,
-        topBar = {
-            TopAppBar(
-                title = { Text("Widget settings", style = MaterialTheme.typography.headlineSmall) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
-        },
-        bottomBar = {
-            Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Cancel") }
-                Button(onClick = { onSave(config.copy(order = order)) }, modifier = Modifier.weight(1f)) { Text("Save") }
-            }
-        },
-    ) { padding ->
-        Column(
-            Modifier.padding(padding).padding(horizontal = 20.dp).fillMaxSize().verticalScroll(rememberScrollState()),
+    val buttons: @Composable () -> Unit = {
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Lists", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Top of this list is top of the widget. Fixed numbers get their space first; " +
-                    "\"As many as fit\" lists share the rest.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            order.forEachIndexed { index, key ->
-                val section = sections.first { it.key == key }
-                ListSettingsCard(
-                    section = section,
-                    shown = key !in config.hidden,
-                    count = config.count(key),
-                    canMoveUp = index > 0,
-                    canMoveDown = index < order.lastIndex,
-                    onShown = { show ->
-                        config = config.copy(hidden = if (show) config.hidden - key else config.hidden + key)
-                    },
-                    onCount = { n -> config = config.copy(counts = config.counts + (key to n)) },
-                    onMove = { delta ->
-                        val list = order.toMutableList()
-                        list.add(index + delta, list.removeAt(index))
-                        config = config.copy(order = list)
-                    },
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Text("Background", style = MaterialTheme.typography.titleMedium)
-            ChipRow(WidgetStyle.entries, config.style ?: WidgetStyle.CLEAR, { it.label }) { config = config.copy(style = it) }
-
-            Spacer(Modifier.height(16.dp))
-            Text("Text size", style = MaterialTheme.typography.titleMedium)
-            ChipRow(WidgetTextSize.entries, config.textSize, { it.label }) { config = config.copy(textSize = it) }
-
-            Spacer(Modifier.height(16.dp))
-            Text("Preview", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Resize the widget on your home screen any time; it re-fits itself.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            ChipRow(previewSizes.map { it.second }, previewHeight, { h -> previewSizes.first { it.second == h }.first }) {
-                previewHeight = it
-            }
-            Spacer(Modifier.height(8.dp))
-            WidgetPreview(sections, config.copy(order = order), previewHeight)
-            Spacer(Modifier.height(24.dp))
+            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Cancel") }
+            Button(onClick = { onSave(config.copy(order = order)) }, modifier = Modifier.weight(1f)) { Text("Save") }
         }
     }
-}
-
-@Composable
-private fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
-    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { o ->
-            FilterChip(selected = o == selected, onClick = { onPick(o) }, label = { Text(label(o)) })
+    SettingsPage("Widget settings", bottomBar = buttons) {
+        Heading("Lists")
+        Subtle(
+            "Top of this list is top of the widget. Fixed numbers get their space first; " +
+                "\"As many as fit\" lists share the rest."
+        )
+        Spacer(Modifier.height(8.dp))
+        order.forEachIndexed { index, key ->
+            ListSettingsCard(
+                section = sections.first { it.key == key },
+                shown = key !in config.hidden,
+                count = config.count(key),
+                canMoveUp = index > 0,
+                canMoveDown = index < order.lastIndex,
+                onShown = { show ->
+                    config = config.copy(hidden = if (show) config.hidden - key else config.hidden + key)
+                },
+                onCount = { n -> config = config.copy(counts = config.counts + (key to n)) },
+                onMove = { delta ->
+                    val list = order.toMutableList()
+                    list.add(index + delta, list.removeAt(index))
+                    config = config.copy(order = list)
+                },
+            )
         }
+
+        Spacer(Modifier.height(16.dp))
+        Heading("Background")
+        ChipRow(WidgetStyle.entries, config.style ?: WidgetStyle.CLEAR, { it.label }, top = 6.dp) { config = config.copy(style = it) }
+
+        Spacer(Modifier.height(16.dp))
+        Heading("Text size")
+        ChipRow(WidgetTextSize.entries, config.textSize, { it.label }, top = 6.dp) { config = config.copy(textSize = it) }
+
+        Spacer(Modifier.height(16.dp))
+        Heading("Preview")
+        Subtle("Resize the widget on your home screen any time; it re-fits itself.")
+        ChipRow(previewSizes, previewSize, { it.first }, top = 6.dp) { previewSize = it }
+        Spacer(Modifier.height(8.dp))
+        WidgetPreview(sections, config.copy(order = order), previewSize.second)
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -220,7 +177,6 @@ private fun ListSettingsCard(
     onCount: (Int) -> Unit,
     onMove: (Int) -> Unit,
 ) {
-    var menu by remember { mutableStateOf(false) }
     Card(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
@@ -234,19 +190,14 @@ private fun ListSettingsCard(
                     Icon(Icons.Default.KeyboardArrowDown, "Move down")
                 }
             }
-            Box(Modifier.size(12.dp).clip(CircleShape).background(section.color?.main ?: MaterialTheme.colorScheme.primary))
+            Dot(section.color?.main ?: MaterialTheme.colorScheme.primary, 12.dp)
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(section.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Box {
-                    TextButton(onClick = { menu = true }, enabled = shown, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                val counts = listOf(MenuEntry("As many as fit") { onCount(FILL) }) + (1..9).map { MenuEntry("$it") { onCount(it) } }
+                Menu(counts) { onOpen ->
+                    TextButton(onClick = onOpen, enabled = shown, contentPadding = PaddingValues(0.dp)) {
                         Text(if (count == FILL) "As many as fit ▾" else "$count item${if (count == 1) "" else "s"} ▾")
-                    }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("As many as fit") }, onClick = { menu = false; onCount(FILL) })
-                        (1..9).forEach { n ->
-                            DropdownMenuItem(text = { Text("$n") }, onClick = { menu = false; onCount(n) })
-                        }
                     }
                 }
             }
@@ -285,7 +236,7 @@ private fun WidgetPreview(all: List<StoredSection>, config: WidgetConfig, height
                     if (i > 0) Spacer(Modifier.height(8.dp))
                     val font = plan.fontSize
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).clip(CircleShape).background(dotColor(s.color)))
+                        Dot(dotColor(s.color), 10.dp)
                         Spacer(Modifier.width(6.dp))
                         Text(s.name, color = nameColor(s.color, onLight = solid), fontWeight = FontWeight.Bold, fontSize = (font + 1).sp, maxLines = 1)
                     }

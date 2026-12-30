@@ -8,14 +8,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -32,14 +31,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
@@ -104,12 +104,8 @@ fun App() {
         .collectAsStateWithLifecycle(initialValue = Access.Checking)
     when (val a = access) {
         Access.Checking -> CenteredColumn { CircularProgressIndicator() }
-        Access.Denied -> NotAllowedScreen(email, signOut)
-        is Access.Error -> CenteredColumn {
-            Text("Can't load your lists: ${a.message}", textAlign = TextAlign.Center)
-            Spacer(Modifier.height(16.dp))
-            OutlinedButton(onClick = signOut) { Text("Sign out") }
-        }
+        Access.Denied -> StoppedScreen("$email isn't allowed to use this app.", "Use another account", signOut)
+        is Access.Error -> StoppedScreen("Can't load your lists: ${a.message}", "Sign out", signOut)
         is Access.Granted -> MainScreen(
             repo = repo,
             me = email,
@@ -154,11 +150,11 @@ private fun SignInScreen() {
 }
 
 @Composable
-private fun NotAllowedScreen(email: String, onSignOut: () -> Unit) {
+private fun StoppedScreen(reason: String, button: String, onSignOut: () -> Unit) {
     CenteredColumn {
-        Text("$email isn't allowed to use this app.", textAlign = TextAlign.Center)
+        Text(reason, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
-        OutlinedButton(onClick = onSignOut) { Text("Use another account") }
+        OutlinedButton(onClick = onSignOut) { Text(button) }
     }
 }
 
