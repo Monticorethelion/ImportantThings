@@ -34,7 +34,8 @@ list to find the other person's tab.
 
 Tabs: **your list**, **the other person's list**, **Top** (the first 5 active
 items of each list, plus how many are put away) and **Reminders** (the items
-you've belled, when they'll ring and what has happened to them).
+you've belled, when they'll ring and what has happened to them; finished ones
+leave it).
 
 On a list you can:
 
@@ -88,14 +89,15 @@ The menu has Settings, Check for updates, Sign out and the version number.
   list, the owner's phone schedules it the next time it opens the app.
 - **One-time reminders**: ring at the time picked with the bell, only on the
   phone of the person who set them. The item stays on the list. Finishing or
-  deleting it cancels the reminder; if the other person does that, your phone
-  notices at its next sync (about every half hour, or when you open the app).
+  deleting it, on either phone, cancels the reminder and clears one that already
+  rang. The phone syncs about every half hour and when you open the app, and
+  looks once more just before it rings. Offline it can't look, so it rings anyway.
   Once it has rung, it stays under Reminders for a week, or until you clear it,
   set a new one or finish the item.
 - **Check-in**: on your reminder schedule you get one notification about one
   belled item, rotating so the least recently shown comes up next ("How's X
-  going?" for your items, "Ask <name> about X" for theirs). It rings at the chosen hour in the phone's current time zone. Completed or deleted items get one last
-  mention, then drop out.
+  going?" for your items, "Ask <name> about X" for theirs). It rings at the chosen hour in the phone's current time zone. Completed items
+  drop out at once; deleted ones get one last mention first.
 - All use exact alarms (AlarmManager) and high-importance channels so they
   pop up. Alarms are restored after a reboot and
   cleared on sign-out. If notifications are blocked, the app says so.

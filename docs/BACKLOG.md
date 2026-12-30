@@ -19,8 +19,7 @@ Proposals only; to be picked after feedback on the new bell.
 5. "Ask me about this" per item: each person picks which of their items the
    other gets check-ins about.
 6. Show rewording in "What's changed", with who did it.
-7. Clear finished items out of the Reminders tab.
-8. Remove or rework the Top tab.
+7. Remove or rework the Top tab.
 
 Known and not fixed: a widget showing both lists gets cut off when it is
 shrunk to one row.

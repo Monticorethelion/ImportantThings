@@ -37,8 +37,14 @@ import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 object Notify {
     // High-importance channels, so the notification pops up on screen instead of
@@ -161,10 +167,22 @@ class AlarmReceiver : BroadcastReceiver() {
         when (intent.action) {
             Alarms.ACTION_DIGEST -> Digest.fire(context)
             Alarms.ACTION_PUT_AWAY -> intent.data?.lastPathSegment?.let {
-                PutAwayAlerts.fire(context, it)
                 RefreshWorker.runOnce(context) // so the widget shows it again too
+                ring(context, PutAwayAlerts, it)
             }
-            Alarms.ACTION_TIMED -> intent.data?.lastPathSegment?.let { TimedReminders.fire(context, it) }
+            Alarms.ACTION_TIMED -> intent.data?.lastPathSegment?.let { ring(context, TimedReminders, it) }
+        }
+    }
+
+    /** Keeps the phone awake while [alerts] looks up whether the item is still to do. */
+    private fun ring(context: Context, alerts: ItemAlerts, id: String) {
+        val result = goAsync()
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                alerts.fire(context, id)
+            } finally {
+                result.finish()
+            }
         }
     }
 }
@@ -220,6 +238,11 @@ open class ItemAlerts(
         val now = System.currentTimeMillis()
         val wantedIds = wanted.keys.map { it.id }.toSet()
 
+        // Already rang, but finished or deleted since: take the notification away too.
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val showing = nm.activeNotifications.map { it.id }.toSet()
+        items.filter { it.endedBy != null }.map { notificationId(it.id) }.filter { it in showing }.forEach { nm.cancel(it) }
+
         for ((id, value) in prefs.all) {
             if (id in wantedIds) continue
             val (at, text) = parse(value) ?: (0L to "")
@@ -236,22 +259,41 @@ open class ItemAlerts(
         }
     }
 
+    /** An alarm whose time has passed goes off right away. */
     @Synchronized
     fun restore(context: Context) {
-        val now = System.currentTimeMillis()
         for ((id, value) in prefs(context).all) {
             val (at, _) = parse(value) ?: continue
-            if (at <= now) fire(context, id) else Alarms.set(context, at, pending(context, id))
+            Alarms.set(context, at, pending(context, id))
         }
     }
 
-    @Synchronized
-    fun fire(context: Context, id: String) {
-        val prefs = prefs(context)
-        val (at, text) = parse(prefs.all[id]) ?: return
-        prefs.edit { remove(id) }
-        show(context, id, at, text)
+    /**
+     * The alarm went off. The other phone may have finished or deleted the item since the last
+     * sync, so look first. If that can't be found out in time (e.g. offline), it rings.
+     */
+    suspend fun fire(context: Context, id: String, repo: Repo = Repo()) {
+        val due = prefs(context).all[id] ?: return
+        val ended = withTimeoutOrNull(LOOKUP_MS) { runCatching { hasEnded(repo, id) }.getOrDefault(false) } ?: false
+        finish(context, id, due, ended)
     }
+
+    /** Forgets the alert only now, so it isn't lost if the phone stops the app during the lookup. */
+    @Synchronized
+    private fun finish(context: Context, id: String, due: Any, ended: Boolean) {
+        val prefs = prefs(context)
+        // A sync during the lookup already dealt with it, or set it for another time.
+        if (prefs.all[id] != due) return
+        prefs.edit { remove(id) }
+        val (at, text) = parse(due) ?: return
+        if (!ended) show(context, id, at, text)
+    }
+
+    private suspend fun hasEnded(repo: Repo, id: String): Boolean = coroutineScope {
+        repo.getAllowed().map { async { repo.getItems(it) } }.awaitAll().flatten().any { it.id == id && it.endedBy != null }
+    }
+
+    private fun notificationId(id: String) = "$scheme/$id".hashCode()
 
     /** On sign-out: this phone no longer belongs to that account. */
     @Synchronized
@@ -274,7 +316,12 @@ open class ItemAlerts(
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .build()
-        Notify.post(context, "$scheme/$id".hashCode(), notification)
+        Notify.post(context, notificationId(id), notification)
+    }
+
+    private companion object {
+        /** Android gives an alarm about 10 seconds, also with the network when the phone is idle. */
+        const val LOOKUP_MS = 8_000L
     }
 }
 
