@@ -37,6 +37,9 @@ items of each list, plus how many are put away) and **Reminders** (the items
 you've belled, when they'll ring and what has happened to them; finished ones
 leave it).
 
+Tapping an item under Reminders opens its list, scrolls to the item and outlines
+it for a moment. Back returns to Reminders.
+
 On a list you can:
 
 - Swipe an item right to finish it, or left to put it away. A tip under the list
