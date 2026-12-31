@@ -914,18 +914,20 @@ private fun RemindersScreen(
     var bellingId by rememberSaveable { mutableStateOf<String?>(null) }
     fun rang(item: Item) = TimedReminders.rangFor(context, item, me, now)
     val all = remember(lists) { lists.flatMap { it.items } }
+    // Finishing an item takes it out of here. It's back if the item is, and deleted ones stay to say so.
+    val open = remember(all) { all.filter { it.endedBy?.done != true } }
     val places = remember(all, now) { positions(all, now) }
     // What rang comes first and stays a week, so a reminder you swiped away can still be found.
     // Derived, because a reminder can also ring in between.
-    val mine by remember(all, me, now) {
+    val mine by remember(open, me, now) {
         derivedStateOf {
-            all.map { it to (rang(it) ?: it.reminderFor(me, now)) }
+            open.map { it to (rang(it) ?: it.reminderFor(me, now)) }
                 .filter { (item, at) -> at != null || me in item.watchers }
                 .sortedBy { (_, at) -> at ?: Long.MAX_VALUE }
                 .map { (item, _) -> item }
         }
     }
-    val theirs = remember(all, partner) { all.filter { partner in it.watchers } }
+    val theirs = remember(open, partner) { partner?.let { p -> open.filter { p in it.watchers } }.orEmpty() }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
         item(key = "schedule") { ScheduleCard(schedule ?: Schedule(), onSchedule) }

@@ -76,6 +76,14 @@ approved are in [BACKLOG](BACKLOG.md).
   each. Left out until they fit v1.6.0: 11 (looks and readability) and 17 (open
   an item from the Reminders tab).
 
+## 2026-12-30
+
+- **Finishing an item removes its reminder**: "Completing an item on either list
+  should remove the reminder." This covers the bell, the check-in (no more last
+  "finished" mention) and the Reminders tab. It replaces the part of the first
+  reminder decision about showing completed items there; put-away and deleted
+  ones still show. The other person finishing something is in "What's changed".
+
 ## Standing rules
 
 - Pull requests are merged only when Monti says so in his own words (for
