@@ -64,6 +64,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.outlined.Notifications
@@ -157,12 +158,14 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
     var tab by rememberSaveable { mutableStateOf(TAB_ME) }
     var menuOpen by remember { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showPatchNotes by rememberSaveable { mutableStateOf(false) }
+    var newNotes by remember { mutableStateOf(PatchNotesSeen.unseen(context)) }
     val myColor = myProfile?.color
     val partnerColor = partnerProfile?.color
 
-    // A tap on a notification or a widget list opens its tab, also if Settings was open.
+    // A tap on a notification or a widget list opens its tab, also if Settings or Patch notes was open.
     LaunchedEffect(activity?.requestedTab, activity?.editing) {
-        activity?.takeIf { !it.editing }?.let { a -> a.requestedTab?.let { tab = it; showSettings = false; a.requestedTab = null } }
+        activity?.takeIf { !it.editing }?.let { a -> a.requestedTab?.let { tab = it; showSettings = false; showPatchNotes = false; a.requestedTab = null } }
     }
 
     // Save my display name so the other phone can label my tab.
@@ -223,6 +226,15 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
         // Not changesNow alone: it can be a minute old, and would hide what just came in.
         changesSince(all, changesSeen, maxOf(changesNow, System.currentTimeMillis()), me, nameOf)
     }
+    fun hideNewNotes() {
+        PatchNotesSeen.markSeen(context)
+        newNotes = emptyList()
+    }
+    fun openPatchNotes() {
+        hideNewNotes()
+        showPatchNotes = true
+    }
+
     // Keeps each tab's half-typed text and scroll position while you're on another one.
     val tabStates = rememberSaveableStateHolder()
 
@@ -235,6 +247,12 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                 onBack = { showSettings = false },
             )
         }
+        return
+    }
+
+    if (showPatchNotes) {
+        BackHandler { showPatchNotes = false }
+        AccentTheme(myColor) { PatchNotesScreen(onBack = { showPatchNotes = false }) }
         return
     }
 
@@ -267,6 +285,11 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
                                 onClick = { menuOpen = false; updateLater = null; checkUpdates = System.currentTimeMillis() },
                             )
                             DropdownMenuItem(
+                                text = { Text("Patch notes") },
+                                leadingIcon = { Icon(Icons.Default.Info, null) },
+                                onClick = { menuOpen = false; openPatchNotes() },
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Sign out") },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null) },
                                 onClick = { menuOpen = false; onSignOut() },
@@ -283,7 +306,13 @@ fun MainScreen(repo: Repo, me: String, partner: String?, myName: String, onSignO
             snackbarHost = { SnackbarHost(messages.host, Modifier.navigationBarsPadding().imePadding()) },
         ) { padding ->
             Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
-                update?.takeIf { it.version != updateLater }?.let { UpdateBanner(it, onLater = { updateLater = it.version }) }
+                val offered = update?.takeIf { it.version != updateLater }
+                if (offered != null) {
+                    UpdateBanner(offered, onLater = { updateLater = offered.version })
+                } else {
+                    // One at a time, to leave room for the list.
+                    PatchNotesCard(newNotes, onSeeAll = ::openPatchNotes, onDismiss = ::hideNewNotes)
+                }
                 ChangesCard(changes) {
                     // Up to the newest one shown, so a change you haven't seen yet still appears.
                     changes.maxOfOrNull { it.at }?.let { ChangesSeen.set(context, it) }

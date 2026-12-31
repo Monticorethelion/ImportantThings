@@ -8,8 +8,8 @@ plugins {
 }
 
 // Bump this to publish a new release. CI tags it as v<appVersion> and the app
-// offers the update to both phones on next launch.
-val appVersion = "1.7.1"
+// offers the update to both phones on next launch. Also add what's new to PATCH_NOTES (PatchNotes.kt).
+val appVersion = "1.8.0"
 
 // 1.2.3 -> 10203. Only versionName needs bumping.
 val appVersionCode = appVersion.split(".").map { it.toInt() }

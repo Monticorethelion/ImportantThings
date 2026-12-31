@@ -5,14 +5,13 @@ their own list of important things, and both of you can see (and edit) both
 lists. It runs on Firebase (free Spark plan, Google sign-in) and is sideloaded;
 it updates itself from this repo's GitHub Releases.
 
-## Current status (2026-12-30)
+## Current status (2026-12-31)
 
-- Released: **v1.7.0** (eight of Remorce's pull requests: reminder and update
-  fixes, wider Undo, moving items from the menu and smaller ideas). **v1.7.1**
-  (no reminders for finished items) releases when its pull request is merged.
+- Released: **v1.7.1** (no reminders for finished items). **v1.8.0** (patch notes
+  in the app) releases when its pull request is merged.
 - Working: two lists, items that open as their own list, Top and Reminders tabs,
   put away, bell reminders at a set
-  time or in a scheduled check-in, "What's changed" card, one configurable home-screen
+  time or in a scheduled check-in, "What's changed" card, patch notes, one configurable home-screen
   widget, colors and themes, in-app updates.
 - Pull-request test builds now expire after 2 days.
 

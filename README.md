@@ -38,8 +38,10 @@ list to find the other person's tab.
 
 ## Releasing a new version
 
-Bump `appVersion` in [`app/build.gradle.kts`](app/build.gradle.kts) and merge
-to `main`. The **Release** workflow builds a signed APK and publishes GitHub
+Bump `appVersion` in [`app/build.gradle.kts`](app/build.gradle.kts), add what's
+new to `PATCH_NOTES` in
+[`PatchNotes.kt`](app/src/main/java/io/github/monticorethelion/importantthings/PatchNotes.kt)
+in everyday words, and merge to `main`. The **Release** workflow builds a signed APK and publishes GitHub
 Release `v<version>`. On next launch both phones show "Update available"; tap
 **Update**, allow "Install unknown apps" for this app the first time, then
 confirm in Android's installer.
