@@ -84,6 +84,12 @@ approved are in [BACKLOG](BACKLOG.md).
   reminder decision about showing completed items there; put-away and deleted
   ones still show. The other person finishing something is in "What's changed".
 
+## 2026-12-31
+
+- **Patch notes in the app**: "a quick patch notes section so she can see what
+  changed at a glance." The card after an update and the menu page are as built,
+  not separately decided.
+
 ## Standing rules
 
 - Pull requests are merged only when Monti says so in his own words (for

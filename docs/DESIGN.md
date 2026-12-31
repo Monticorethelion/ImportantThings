@@ -1,6 +1,6 @@
 # Design
 
-How the app works today (v1.7.0). History lives in [DECISIONS](DECISIONS.md).
+How the app works today (v1.8.0). History lives in [DECISIONS](DECISIONS.md).
 
 ## Platform
 
@@ -71,7 +71,12 @@ A **"What's changed"** card shows what the *other* person did since you last
 tapped "Got it" (up to the newest change shown): added, completed, put away or deleted items, and put-away
 items that came back. Your own changes are left out.
 
-The menu has Settings, Check for updates, Sign out and the version number.
+After an update, a **"New in the app"** card says in everyday words what the new version brings, until
+you tap "Got it" or "See all". It waits while an "Update available" card shows, and a new install doesn't
+get one. **Patch notes** in the menu lists every version. The notes are written by hand in `PatchNotes.kt`
+and come with the app, so they work offline.
+
+The menu has Settings, Check for updates, Patch notes, Sign out and the version number.
 
 ## Settings
 
@@ -117,6 +122,6 @@ first; "As many as fit" lists share the rest.
   downloads the APK and opens Android's installer.
 - If you leave the app during the download, the installer opens when you come
   back.
-- Releasing: bump `appVersion` in `app/build.gradle.kts` and merge to `main`.
+- Releasing: bump `appVersion` in `app/build.gradle.kts`, add its patch notes to `PatchNotes.kt` and merge to `main`.
   The **Release** workflow builds a signed APK and publishes `v<version>`.
 - Every pull request runs the **Build** workflow, which uploads a test APK.
