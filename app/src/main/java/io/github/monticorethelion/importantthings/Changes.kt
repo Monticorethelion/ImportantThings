@@ -155,7 +155,7 @@ fun ChangesCard(changes: List<Change>, compact: Boolean = false, onDismiss: () -
 
 /**
  * The daily check-in: one belled item, taking turns so each one comes up.
- * Items that were completed or deleted (or whose list was) get one last mention, then drop out.
+ * Completed items (or whose list was) drop out at once. Deleted ones get one last mention first.
  */
 object CheckIn {
     private const val PREFS = "checkin"
@@ -176,8 +176,8 @@ object CheckIn {
             val ended = item.endedBy
             when {
                 ended == null -> true
-                ended.deleted -> ended.deletedAt.millis() > told(item)
-                else -> ended.doneAt.millis() > told(item)
+                ended.done -> false
+                else -> ended.deletedAt.millis() > told(item)
             }
         }
         // Least recently shown first; never shown counts as oldest.
@@ -185,15 +185,13 @@ object CheckIn {
     }
 
     /**
-     * Besides the time, keeps which completion or deletion was mentioned (0 for none): one from before
+     * Besides the time, keeps which deletion was mentioned (0 for none): one from before
      * [now] can reach this phone later, and still gets its last mention.
      */
     fun markShown(context: Context, item: Item, now: Long) {
-        val ended = item.endedBy
-        val end = if (ended?.deleted == true) ended.deletedAt else ended?.doneAt
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             putLong(item.owner + "/" + item.id, now)
-            putLong(item.owner + "/" + item.id + "/told", end.millis())
+            putLong(item.owner + "/" + item.id + "/told", item.endedBy?.deletedAt.millis())
         }
     }
 
@@ -203,8 +201,7 @@ object CheckIn {
         val owner = nameOf(item.owner)
         fun who(email: String?) = if (email == me) "You" else nameOf(email ?: item.owner)
         val title = when {
-            ended?.deleted == true -> "${who(ended.deletedBy)} removed $x"
-            ended != null -> "${who(ended.doneBy)} finished $x 🎉"
+            ended != null -> "${who(ended.deletedBy)} removed $x"
             item.isPutAway(now) -> "$x is put away until ${formatDay(item.putAwayUntil)}"
             item.owner == me -> listOf(
                 "How's $x going?",

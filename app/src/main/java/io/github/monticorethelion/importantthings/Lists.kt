@@ -1108,12 +1108,14 @@ private fun RemindersScreen(
     var bellingId by rememberSaveable { mutableStateOf<String?>(null) }
     fun rang(item: Item) = TimedReminders.rangFor(context, item, me, now)
     val all = lists.filterNotNull().flatMap { it.items }
+    // Finishing an item takes it out of here. It's back if the item is, and deleted ones stay to say so.
+    val open = all.filter { it.endedBy?.done != true }
     val listsByOwner = all.groupBy { it.owner }
     // What rang comes first and stays a week, so a reminder you swiped away can still be found.
-    val mine = all.filter { me in it.watchers || it.reminderFor(me, now) != null || rang(it) != null }
+    val mine = open.filter { me in it.watchers || it.reminderFor(me, now) != null || rang(it) != null }
         .sortedBy { rang(it) ?: it.reminderFor(me, now) ?: Long.MAX_VALUE }
-    val checkInCount = all.count { me in it.watchers }
-    val theirs = partner?.let { p -> all.filter { p in it.watchers } }.orEmpty()
+    val checkInCount = open.count { me in it.watchers }
+    val theirs = partner?.let { p -> open.filter { p in it.watchers } }.orEmpty()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(MARGIN, MARGIN, MARGIN, 88.dp)) {
         item(key = "schedule") {
