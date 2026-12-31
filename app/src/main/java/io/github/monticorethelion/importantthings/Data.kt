@@ -1,5 +1,9 @@
 package io.github.monticorethelion.importantthings
 
+import android.content.Context
+import android.text.format.DateFormat
+import android.util.Log
+import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
@@ -7,10 +11,17 @@ import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.firestore
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import java.time.ZoneId
@@ -75,6 +86,11 @@ data class Item(
         remindAt[who]?.toDate()?.time?.takeIf { it <= now && now - it < 7 * 86_400_000L && endedBy == null }
 }
 
+private const val TAG = "ImportantThings"
+
+/** One at a time, so snapshots stay in order. */
+private val parsing = Dispatchers.Default.limitedParallelism(1).asExecutor()
+
 private fun DocumentSnapshot.toItem(owner: String) = Item(
     id = id,
     owner = owner,
@@ -125,8 +141,12 @@ fun linkItems(items: List<Item>): List<Item> {
     }
 }
 
-/** Includes deleted items: the UI hides them, reminders still report on them. */
-data class ListState(val items: List<Item>, val error: String? = null)
+/**
+ * Includes deleted items: the UI hides them, reminders still report on them.
+ * [error] says what to do about a list that couldn't be loaded; [items] is then what was last known.
+ * [offline] means this is the copy saved on the phone, so the other person's latest changes may be missing.
+ */
+data class ListState(val items: List<Item>, val error: String? = null, val offline: Boolean = false)
 
 /** Who may use the app, from the private `allowed` collection in Firestore. */
 sealed interface Access {
@@ -173,14 +193,24 @@ data class Profile(val name: String?, val schedule: Schedule, val color: AccentC
 
 /** Made anew each time, because a format keeps the language it was made in. */
 private val dayFormat get() = DateTimeFormatter.ofPattern("EEE, MMM d")
+private val dayYearFormat get() = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
 
-fun formatDay(date: Date): String = date.toInstant().atZone(ZoneId.systemDefault()).format(dayFormat)
+/** e.g. "Thu, Dec 24", with the year if it isn't this one. */
+fun formatDay(date: Date): String {
+    val day = date.toInstant().atZone(ZoneId.systemDefault()).toLocalDate()
+    return day.format(if (day.year == LocalDate.now().year) dayFormat else dayYearFormat)
+}
 
-private val timeFormat = DateTimeFormatter.ofPattern("h:mm a")
+private val time12 get() = DateTimeFormatter.ofPattern("h:mm a")
+private val time24 get() = DateTimeFormatter.ofPattern("HH:mm")
+
+/** e.g. "2:00 PM", or "14:00" if the phone uses the 24-hour clock. */
+fun formatTime(context: Context, time: LocalTime): String =
+    time.format(if (DateFormat.is24HourFormat(context)) time24 else time12)
 
 /** e.g. "Thu, Dec 24 at 2:00 PM". */
-fun formatDayTime(at: Long): String =
-    formatDay(Date(at)) + " at " + Date(at).toInstant().atZone(ZoneId.systemDefault()).format(timeFormat)
+fun formatDayTime(context: Context, at: Long): String =
+    formatDay(Date(at)) + " at " + formatTime(context, Date(at).toInstant().atZone(ZoneId.systemDefault()).toLocalTime())
 
 fun formatDay(ts: Timestamp?): String = ts?.let { formatDay(it.toDate()) } ?: "recently"
 
@@ -237,17 +267,41 @@ fun positionOf(item: Item, list: List<Item>, now: Long): Int? =
  */
 class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
 
+    private val _writeFailures = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    /** What to say when the server refuses a change. Being offline is not a failure: the change waits. */
+    val writeFailures: SharedFlow<String> = _writeFailures
+
+    /** [what] completes "Couldn't …". */
+    private fun Task<*>.reportFailure(what: String) {
+        addOnFailureListener {
+            Log.w(TAG, "A change was refused", it)
+            _writeFailures.tryEmit("Couldn't $what. The change was undone, so try it again.")
+        }
+    }
+
+    /** What the user can do about [e]. The technical message only goes to the log. */
+    private fun advice(e: FirebaseFirestoreException): String {
+        Log.w(TAG, "Couldn't load", e)
+        return if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+            "This account may no longer open it. Sign out and in again, or ask whoever set up the app."
+        } else "Check your connection and try again."
+    }
+
     private fun items(owner: String) =
         db.collection("lists").document(owner).collection("items")
 
     private fun item(owner: String, id: String) = items(owner).document(id)
 
     fun itemsFlow(owner: String): Flow<ListState> = callbackFlow {
-        val reg = items(owner).addSnapshotListener { snap, err ->
+        var last = emptyList<Item>()
+        // Off the main thread: a list keeps its finished and deleted items, so it only grows.
+        val reg = items(owner).addSnapshotListener(parsing, MetadataChanges.INCLUDE) { snap, err ->
             if (err != null) {
-                trySend(ListState(emptyList(), err.message ?: "Couldn't load the list"))
+                trySend(ListState(last, advice(err)))
             } else if (snap != null) {
-                trySend(ListState(linkItems(snap.documents.map { it.toItem(owner) }).sortedBy { it.order }))
+                last = linkItems(snap.documents.map { it.toItem(owner) }).sortedBy { it.order }
+                trySend(ListState(last, offline = snap.metadata.isFromCache))
             }
         }
         awaitClose { reg.remove() }
@@ -265,7 +319,7 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
             when {
                 err is FirebaseFirestoreException &&
                     err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED -> trySend(Access.Denied)
-                err != null -> trySend(Access.Error(err.message ?: "Couldn't check access"))
+                err != null -> trySend(Access.Error(advice(err)))
                 snap != null -> {
                     val emails = snap.documents.map { it.id.lowercase() }
                     trySend(
@@ -273,7 +327,7 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
                             me in emails -> Access.Granted(emails)
                             // Nothing saved on this phone yet and no connection: we don't know.
                             snap.metadata.isFromCache ->
-                                Access.Error("you're offline. Your lists will load once you're connected.")
+                                Access.Error("You're offline. Your lists will load once you're connected.")
                             else -> Access.Denied
                         }
                     )
@@ -302,17 +356,17 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
 
     fun saveProfile(email: String, name: String) {
         db.collection("users").document(email)
-            .set(mapOf("name" to name, "email" to email), SetOptions.merge())
+            .set(mapOf("name" to name, "email" to email), SetOptions.merge()).reportFailure("save your name")
     }
 
     fun saveColor(email: String, color: AccentColor) {
         db.collection("users").document(email)
-            .set(mapOf("color" to color.name), SetOptions.merge())
+            .set(mapOf("color" to color.name), SetOptions.merge()).reportFailure("save your color")
     }
 
     fun saveSchedule(email: String, schedule: Schedule) {
         db.collection("users").document(email)
-            .set(mapOf("schedule" to schedule.toMap()), SetOptions.merge())
+            .set(mapOf("schedule" to schedule.toMap()), SetOptions.merge()).reportFailure("save your check-in schedule")
     }
 
     /** [parent] is the id of the item to add it inside, or null for the main list. */
@@ -327,16 +381,16 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
                 "deleted" to false,
                 "watchers" to emptyList<String>(),
             ) + (if (parent != null) mapOf("parent" to parent) else emptyMap())
-        )
+        ).reportFailure("add \"$text\"")
     }
 
     fun setText(owner: String, id: String, text: String) {
-        item(owner, id).update("text", text)
+        item(owner, id).update("text", text).reportFailure("change it to \"$text\"")
     }
 
     /** Turns an item into a list, or an empty list back into a plain item. */
     fun setIsList(owner: String, id: String, isList: Boolean) {
-        item(owner, id).update("isList", isList)
+        item(owner, id).update("isList", isList).reportFailure(if (isList) "turn that into a list" else "turn that back into an item")
     }
 
     fun setDone(owner: String, id: String, done: Boolean, by: String) {
@@ -347,7 +401,7 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
                 "doneBy" to if (done) by else null,
                 "putAwayUntil" to null,
             )
-        )
+        ).reportFailure("${if (done) "finish" else "reopen"} that item")
     }
 
     fun putAway(owner: String, id: String, until: Date, by: String) {
@@ -357,11 +411,11 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
                 "putAwayAt" to FieldValue.serverTimestamp(),
                 "putAwayBy" to by,
             )
-        )
+        ).reportFailure("put that item away")
     }
 
     fun bringBack(owner: String, id: String) {
-        item(owner, id).update("putAwayUntil", null)
+        item(owner, id).update("putAwayUntil", null).reportFailure("bring that item back")
     }
 
     /**
@@ -378,36 +432,36 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
                 "putAwayAt" to (item.putAwayAt ?: if (item.putAwayUntil != null) FieldValue.serverTimestamp() else null),
                 "putAwayBy" to item.putAwayBy,
             )
-        )
+        ).reportFailure("undo that")
     }
 
     fun delete(owner: String, id: String, by: String) {
         item(owner, id).update(
             mapOf("deleted" to true, "deletedAt" to FieldValue.serverTimestamp(), "deletedBy" to by)
-        )
+        ).reportFailure("delete that item")
     }
 
     fun undelete(owner: String, id: String) {
-        item(owner, id).update(mapOf("deleted" to false, "deletedAt" to null, "deletedBy" to null))
+        item(owner, id).update(mapOf("deleted" to false, "deletedAt" to null, "deletedBy" to null)).reportFailure("bring that item back")
     }
 
     fun setWatching(owner: String, id: String, me: String, watching: Boolean) {
         item(owner, id).update(
             "watchers",
             if (watching) FieldValue.arrayUnion(me) else FieldValue.arrayRemove(me),
-        )
+        ).reportFailure("change your check-in")
     }
 
     /** Sets (or with null, cancels) [me]'s one-time reminder about an item. */
     fun setReminder(owner: String, id: String, me: String, at: Date?) {
         // FieldPath, because emails contain dots.
-        item(owner, id).update(FieldPath.of("remindAt", me), at?.let { Timestamp(it) } ?: FieldValue.delete())
+        item(owner, id).update(FieldPath.of("remindAt", me), at?.let { Timestamp(it) } ?: FieldValue.delete()).reportFailure("save your reminder")
     }
 
     /** Saves a new priority order: first id = top of the list. */
     fun reorder(owner: String, ids: List<String>) {
         val batch = db.batch()
         ids.forEachIndexed { i, id -> batch.update(item(owner, id), "order", i.toDouble()) }
-        batch.commit()
+        batch.commit().reportFailure("save the new order")
     }
 }

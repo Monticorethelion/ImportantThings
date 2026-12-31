@@ -4,8 +4,16 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.withResumed
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -116,5 +124,83 @@ object Updater {
                 .setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         )
+    }
+}
+
+/**
+ * One update being downloaded and installed. It belongs to the main screen, so
+ * opening Settings doesn't stop the download.
+ */
+class UpdateInstall(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val lifecycle: Lifecycle,
+) {
+    /** What to tell the user, or null if there's nothing to say yet. */
+    var status by mutableStateOf<String?>(null)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+
+    /** What is being downloaded. The card stays on it, also if a check finds a newer version meanwhile. */
+    var release by mutableStateOf<Updater.Release?>(null)
+        private set
+
+    /** How far the download is, 0 to 1, or null while that's unknown. */
+    var progress by mutableStateOf<Float?>(null)
+        private set
+
+    private var askedPermission = false
+
+    /** The last finished download and its address, so another tap on Update doesn't fetch it again. */
+    private var downloaded: Pair<String, File>? = null
+
+    /** Goes on where [start] stopped to ask for permission, if it was given. */
+    fun resume(release: Updater.Release) {
+        if (askedPermission && Updater.canInstall(context)) start(release)
+    }
+
+    /** The card that asked for permission is gone, so a later one starts with a tap on Update again. */
+    fun forgetRequest() {
+        if (!askedPermission) return
+        askedPermission = false
+        status = null
+    }
+
+    fun start(release: Updater.Release) {
+        if (busy) return
+        askedPermission = !Updater.canInstall(context)
+        if (askedPermission) {
+            status = "Allow installs from this app, then come back here."
+            Updater.openInstallPermission(context)
+            return
+        }
+        busy = true
+        this.release = release
+        progress = null
+        status = "Downloading…"
+        scope.launch {
+            try {
+                var apk = downloaded?.takeIf { (url, file) -> url == release.apkUrl && file.exists() }?.second
+                if (apk == null) {
+                    downloaded = null // the new download overwrites that file
+                    apk = Updater.download(context, release.apkUrl) {
+                        progress = it / 100f
+                        status = "Downloading $it%"
+                    }
+                    downloaded = release.apkUrl to apk
+                }
+                // Android blocks the installer while another app is in front, so wait until you're back.
+                lifecycle.withResumed { Updater.install(context, apk) }
+                status = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                status = "Couldn't download the update. Check your connection and tap Update to try again."
+            } finally {
+                busy = false
+                this@UpdateInstall.release = null
+            }
+        }
     }
 }

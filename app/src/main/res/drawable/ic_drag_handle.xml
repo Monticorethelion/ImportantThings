@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Six dots: hold and drag. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M7,6a2,2 0 1,0 4,0a2,2 0 1,0 -4,0ZM13,6a2,2 0 1,0 4,0a2,2 0 1,0 -4,0ZM7,12a2,2 0 1,0 4,0a2,2 0 1,0 -4,0ZM13,12a2,2 0 1,0 4,0a2,2 0 1,0 -4,0ZM7,18a2,2 0 1,0 4,0a2,2 0 1,0 -4,0ZM13,18a2,2 0 1,0 4,0a2,2 0 1,0 -4,0Z" />
+</vector>
