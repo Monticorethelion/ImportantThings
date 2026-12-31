@@ -52,20 +52,29 @@ import androidx.glance.unit.ColorProvider as GlanceColor
 const val LIST_ME = "me"
 const val LIST_PARTNER = "partner"
 
-/** One person's list as the widget shows it. [key] is [LIST_ME] or [LIST_PARTNER]. */
-class WidgetSection(val key: String, val name: String, val color: AccentColor?, items: List<Item>) {
-    private val active = items.filter { it.parent == null && it.isActive(System.currentTimeMillis()) }.sortedBy { it.order }
-    val top: List<String> = active.take(TOP_COUNT).map { if (it.insideOpen > 0) "${it.text} (${it.insideOpen} left)" else it.text }
-    val more: Int = (active.size - TOP_COUNT).coerceAtLeast(0)
+/** One person's list as the widgets store and show it. [key] is [LIST_ME] or [LIST_PARTNER], [more] counts what [top] leaves out. */
+data class StoredSection(val key: String, val name: String, val color: AccentColor?, val top: List<String>, val more: Int) {
+    /** What fits in [lines] lines: the items, and how many are left if there's a line to say so. */
+    fun fit(lines: Int, fill: Boolean): Pair<List<String>, Int?> {
+        val cap = lines.coerceIn(1, MAX_LINES)
+        val showMore = fill && cap >= 4 && (more > 0 || top.size > cap)
+        val shown = top.take(if (showMore) cap - 1 else cap).mapIndexed { i, text -> "${i + 1}. $text" }
+        return shown to if (showMore) top.size + more - shown.size else null
+    }
 
     companion object {
-        const val TOP_COUNT = 9
+        private const val TOP_COUNT = 9
+
+        fun of(key: String, name: String, color: AccentColor?, items: List<Item>): StoredSection {
+            val now = System.currentTimeMillis()
+            val active = items.filter { it.parent == null && it.isActive(now) }.sortedBy { it.order }
+            val top = active.take(TOP_COUNT).map { if (it.insideOpen > 0) "${it.text} (${it.insideOpen} left)" else it.text }
+            return StoredSection(key, name, color, top, active.size - top.size)
+        }
     }
 }
 
-data class StoredSection(val key: String, val name: String, val color: AccentColor?, val top: List<String>, val more: Int) {
-    val total get() = top.size + more
-}
+private fun JSONArray.strings() = List(length()) { getString(it) }
 
 enum class WidgetTextSize(val label: String, val scale: Float) { SMALL("Small", 0.88f), NORMAL("Normal", 1f), LARGE("Large", 1.15f) }
 
@@ -85,7 +94,7 @@ data class WidgetConfig(
     fun toJson(): String = JSONObject()
         .put("order", JSONArray(order))
         .put("hidden", JSONArray(hidden.toList()))
-        .put("counts", JSONObject(counts.mapValues { it.value }))
+        .put("counts", JSONObject(counts))
         .put("style", style?.name ?: "")
         .put("textSize", textSize.name)
         .toString()
@@ -101,13 +110,14 @@ data class WidgetConfig(
             if (raw == null) return WidgetConfig()
             return runCatching {
                 val o = JSONObject(raw)
-                val order = o.getJSONArray("order").let { a -> (0 until a.length()).map { a.getString(it) } }
-                val hidden = o.getJSONArray("hidden").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
-                val countsJson = o.getJSONObject("counts")
-                val counts = countsJson.keys().asSequence().associateWith { countsJson.getInt(it) }
-                val style = runCatching { WidgetStyle.valueOf(o.getString("style")) }.getOrNull()
-                val textSize = runCatching { WidgetTextSize.valueOf(o.getString("textSize")) }.getOrDefault(WidgetTextSize.NORMAL)
-                WidgetConfig(order, hidden, counts, style, textSize)
+                val counts = o.getJSONObject("counts")
+                WidgetConfig(
+                    order = o.getJSONArray("order").strings(),
+                    hidden = o.getJSONArray("hidden").strings().toSet(),
+                    counts = counts.keys().asSequence().associateWith { counts.getInt(it) },
+                    style = o.optString("style").toEnum<WidgetStyle>(),
+                    textSize = o.optString("textSize").toEnum<WidgetTextSize>() ?: WidgetTextSize.NORMAL,
+                )
             }.getOrDefault(WidgetConfig())
         }
     }
@@ -174,6 +184,17 @@ fun planWidget(sections: List<StoredSection>, config: WidgetConfig, heightDp: Fl
     return WidgetPlan(font, lines)
 }
 
+val GLASS_COLOR = Color(0x66000000)
+val SUBTLE_COLOR = Color(0xD9FFFFFF)
+
+/** The dot before a list's name. Without a color of its own it's purple, and so is the name. */
+fun dotColor(accent: AccentColor?) = (accent ?: AccentColor.PURPLE).main
+
+fun nameColor(accent: AccentColor?, onLight: Boolean): Color =
+    if (onLight) (accent ?: AccentColor.PURPLE).deep else accent?.main ?: Color(0xFFC9B3FF)
+
+private fun always(color: Color) = ColorProvider(day = color, night = color)
+
 private val TAB_KEY = ActionParameters.Key<String>(MainActivity.EXTRA_TAB)
 
 /** The home-screen widget. Each placed widget has its own [WidgetConfig]. */
@@ -204,7 +225,7 @@ class QuickViewWidget : GlanceAppWidget() {
         val base = GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(20.dp)
         val withBackground = when (style) {
             WidgetStyle.CLEAR -> base
-            WidgetStyle.GLASS -> base.background(ColorProvider(day = Color(0x66000000), night = Color(0x66000000)))
+            WidgetStyle.GLASS -> base.background(always(GLASS_COLOR))
             WidgetStyle.SOLID -> base.background(GlanceTheme.colors.widgetBackground)
         }
         Column(
@@ -224,34 +245,27 @@ class QuickViewWidget : GlanceAppWidget() {
         }
     }
 
-    private class WidgetColors(val style: WidgetStyle) {
-        @Composable
-        fun text(): GlanceColor =
-            if (style == WidgetStyle.SOLID) GlanceTheme.colors.onSurface
-            else ColorProvider(day = Color.White, night = Color.White)
+    private class WidgetColors(style: WidgetStyle) {
+        private val solid = style == WidgetStyle.SOLID
 
         @Composable
-        fun subtle(): GlanceColor =
-            if (style == WidgetStyle.SOLID) GlanceTheme.colors.onSurfaceVariant
-            else ColorProvider(day = Color(0xD9FFFFFF), night = Color(0xD9FFFFFF))
+        fun text(): GlanceColor = if (solid) GlanceTheme.colors.onSurface else always(Color.White)
+
+        @Composable
+        fun subtle(): GlanceColor = if (solid) GlanceTheme.colors.onSurfaceVariant else always(SUBTLE_COLOR)
 
         fun name(color: AccentColor?): GlanceColor =
-            if (style == WidgetStyle.SOLID) {
-                ColorProvider(day = color?.deep ?: Color(0xFF6A4BC4), night = color?.main ?: Color(0xFFC9B3FF))
-            } else {
-                ColorProvider(day = color?.main ?: Color(0xFFC9B3FF), night = color?.main ?: Color(0xFFC9B3FF))
-            }
+            ColorProvider(day = nameColor(color, onLight = solid), night = nameColor(color, onLight = false))
     }
 
     @Composable
-    private fun Section(s: StoredSection, lines: Int, font: Float, allowMore: Boolean, colors: WidgetColors) {
+    private fun Section(s: StoredSection, lines: Int, font: Float, fill: Boolean, colors: WidgetColors) {
         // Each list gets its own Column: a widget Column shows at most 10 children.
         // A tap opens that list.
         val open = actionStartActivity<MainActivity>(actionParametersOf(TAB_KEY to s.key))
         Column(GlanceModifier.fillMaxWidth().clickable(open)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val dot = s.color?.main ?: Color(0xFF9C7BF2)
-                Box(GlanceModifier.size(10.dp).cornerRadius(5.dp).background(ColorProvider(day = dot, night = dot))) {}
+                Box(GlanceModifier.size(10.dp).cornerRadius(5.dp).background(always(dotColor(s.color)))) {}
                 Spacer(GlanceModifier.width(6.dp))
                 Text(
                     s.name,
@@ -262,24 +276,18 @@ class QuickViewWidget : GlanceAppWidget() {
             if (s.top.isEmpty()) {
                 Text("All clear!", style = TextStyle(fontSize = font.sp, color = colors.subtle()))
             } else {
-                val cap = lines.coerceIn(1, MAX_LINES)
-                val hiddenIfAllLines = s.total - minOf(cap, s.top.size)
-                val showMoreLine = allowMore && hiddenIfAllLines > 0 && cap >= 4
-                val itemCount = minOf(if (showMoreLine) cap - 1 else cap, s.top.size)
+                val (items, left) = s.fit(lines, fill)
                 Column(GlanceModifier.fillMaxWidth()) {
-                    s.top.take(itemCount).forEachIndexed { n, text ->
+                    items.forEach { text ->
                         Text(
-                            "${n + 1}. $text",
+                            text,
                             maxLines = 1,
                             style = TextStyle(fontSize = font.sp, color = colors.text()),
                             modifier = GlanceModifier.fillMaxWidth(),
                         )
                     }
-                    if (showMoreLine) {
-                        Text(
-                            "+${s.total - itemCount} more",
-                            style = TextStyle(fontSize = (font - 1).sp, color = colors.subtle()),
-                        )
+                    if (left != null) {
+                        Text("+$left more", style = TextStyle(fontSize = (font - 1).sp, color = colors.subtle()))
                     }
                 }
             }
@@ -293,7 +301,7 @@ class QuickViewWidgetReceiver : GlanceAppWidgetReceiver() {
 
 /** Widget data and per-widget settings. */
 object ListsWidget {
-    private const val PREFS = "widget"
+    private fun prefs(context: Context) = context.prefs("widget")
 
     /** Saved, but its redraw hasn't finished. If that was cancelled, the next update draws it. */
     private var undrawn: String? = null
@@ -307,19 +315,18 @@ object ListsWidget {
     val version: StateFlow<Int> = _version
 
     /** Saves the latest lists and redraws the widgets. */
-    suspend fun update(context: Context, sections: List<WidgetSection>, keepPartner: Boolean = false) {
+    suspend fun update(context: Context, sections: List<StoredSection>, keepPartner: Boolean = false) {
         RefreshWorker.changes++
         val json = JSONArray()
-        val latest = sections.map { StoredSection(it.key, it.name, it.color, it.top, it.more) }
         // The other person's list hasn't loaded: the widget keeps the one it has.
         val kept = if (keepPartner) load(context).filter { it.key == LIST_PARTNER } else emptyList()
-        (latest + kept).forEach { s ->
+        (sections + kept).forEach { s ->
             json.put(
                 JSONObject().put("key", s.key).put("name", s.name).put("color", s.color?.name ?: "")
                     .put("top", JSONArray(s.top)).put("more", s.more)
             )
         }
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = prefs(context)
         val data = json.toString()
         if (prefs.getString("data", null) == data && undrawn != data) return
         undrawn = data
@@ -331,39 +338,37 @@ object ListsWidget {
     /** Clears the widget data, e.g. after signing out (settings are kept). */
     suspend fun clear(context: Context) {
         RefreshWorker.changes++
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { remove("data") }
+        prefs(context).edit { remove("data") }
         redrawAll(context)
     }
 
-    suspend fun redrawAll(context: Context) {
+    private suspend fun redrawAll(context: Context) {
         _version.update { it + 1 }
         QuickViewWidget().updateAll(context)
     }
 
     fun config(context: Context, appWidgetId: Int): WidgetConfig =
-        WidgetConfig.fromJson(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("config-$appWidgetId", null))
+        WidgetConfig.fromJson(prefs(context).getString("config-$appWidgetId", null))
 
     suspend fun saveConfig(context: Context, appWidgetId: Int, config: WidgetConfig) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("config-$appWidgetId", config.toJson()) }
+        prefs(context).edit { putString("config-$appWidgetId", config.toJson()) }
         _version.update { it + 1 }
         val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(appWidgetId)
         QuickViewWidget().update(context, glanceId)
     }
 
     fun load(context: Context): List<StoredSection> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("data", null)
-            ?: return emptyList<StoredSection>().also { hasData = false }
+        val raw = prefs(context).getString("data", null) ?: return emptyList<StoredSection>().also { hasData = false }
         return runCatching {
             val arr = JSONArray(raw)
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
-                val top = o.getJSONArray("top")
                 StoredSection(
                     // Older saved data had no key: first list is mine.
                     o.optString("key").ifEmpty { if (i == 0) LIST_ME else LIST_PARTNER },
                     o.getString("name"),
-                    AccentColor.from(o.optString("color")),
-                    (0 until top.length()).map { top.getString(it) },
+                    o.optString("color").toEnum<AccentColor>(),
+                    o.getJSONArray("top").strings(),
                     o.getInt("more"),
                 )
             }

@@ -1,5 +1,6 @@
 package io.github.monticorethelion.importantthings
 
+import android.content.Context
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
@@ -7,6 +8,7 @@ import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.channels.awaitClose
@@ -16,6 +18,16 @@ import kotlinx.coroutines.tasks.await
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Date
+import java.util.Locale
+
+const val DAY_MS = 86_400_000L
+
+/** Settings and memory kept on this phone only. */
+fun Context.prefs(name: String) = getSharedPreferences(name, Context.MODE_PRIVATE)
+
+inline fun <reified T : Enum<T>> String?.toEnum(): T? = enumValues<T>().firstOrNull { it.name == this }
+
+fun Timestamp?.millis(): Long = if (this == null) 0L else toDate().time
 
 data class Item(
     val id: String,
@@ -58,21 +70,20 @@ data class Item(
     /** What finished or removed this item: itself, or the list it's inside. Null while it's open. */
     val endedBy: Item? get() = if (done || deleted) this else closedBy
 
-    fun isPutAway(now: Long): Boolean =
-        !deleted && !done && (putAwayUntil?.toDate()?.time ?: 0L) > now
+    fun isPutAway(now: Long): Boolean = !deleted && !done && putAwayUntil.millis() > now
 
     fun isActive(now: Long): Boolean = !deleted && !done && !isPutAway(now)
 
     /** When [who]'s one-time reminder rings, or null if there is none still to come. */
     fun reminderFor(who: String, now: Long): Long? =
-        remindAt[who]?.toDate()?.time?.takeIf { it > now && endedBy == null }
+        remindAt[who]?.millis()?.takeIf { it > now && endedBy == null }
 
     /**
      * When [who]'s one-time reminder was due, if that was in the last week and the item is still to do.
      * It may not have rung, e.g. if the item was done then: see [TimedReminders.rangFor].
      */
     fun rangFor(who: String, now: Long): Long? =
-        remindAt[who]?.toDate()?.time?.takeIf { it <= now && now - it < 7 * 86_400_000L && endedBy == null }
+        remindAt[who]?.millis()?.takeIf { it <= now && now - it < 7 * DAY_MS && endedBy == null }
 }
 
 private fun DocumentSnapshot.toItem(owner: String) = Item(
@@ -106,6 +117,7 @@ fun linkItems(items: List<Item>): List<Item> {
 
     /** The lists [item] is inside, innermost first. */
     fun listsAround(item: Item): List<Item> {
+        if (item.parent == null) return emptyList()
         val seen = mutableSetOf(item.id)
         return generateSequence(byId[item.parent]) { byId[it.parent] }.takeWhile { seen.add(it.id) }.toList()
     }
@@ -159,7 +171,7 @@ data class Schedule(
             if (map == null) return Schedule()
             fun int(key: String, default: Int) = (map[key] as? Number)?.toInt() ?: default
             return Schedule(
-                repeat = runCatching { Repeat.valueOf(map["repeat"] as String) }.getOrDefault(Repeat.OFF),
+                repeat = (map["repeat"] as? String).toEnum<Repeat>() ?: Repeat.OFF,
                 hour = int("hour", 9),
                 minute = int("minute", 0),
                 dayOfWeek = int("dayOfWeek", 1),
@@ -169,18 +181,25 @@ data class Schedule(
     }
 }
 
-data class Profile(val name: String?, val schedule: Schedule, val color: AccentColor? = null)
+data class Profile(val name: String?, val schedule: Schedule, val color: AccentColor? = null) {
+    fun nameOr(email: String) = name ?: email.substringBefore("@")
+}
 
-/** Made anew each time, because a format keeps the language it was made in. */
-private val dayFormat get() = DateTimeFormatter.ofPattern("EEE, MMM d")
+private var lastDayFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
 
-fun formatDay(date: Date): String = date.toInstant().atZone(ZoneId.systemDefault()).format(dayFormat)
+/** Made anew when the phone's language changes, because a format keeps the language it was made in. */
+private val dayFormat: DateTimeFormatter
+    get() = lastDayFormat.takeIf { it.locale == Locale.getDefault(Locale.Category.FORMAT) }
+        ?: DateTimeFormatter.ofPattern("EEE, MMM d").also { lastDayFormat = it }
 
 private val timeFormat = DateTimeFormatter.ofPattern("h:mm a")
 
+private fun Date.format(format: DateTimeFormatter) = toInstant().atZone(ZoneId.systemDefault()).format(format)
+
+fun formatDay(date: Date): String = date.format(dayFormat)
+
 /** e.g. "Thu, Dec 24 at 2:00 PM". */
-fun formatDayTime(at: Long): String =
-    formatDay(Date(at)) + " at " + Date(at).toInstant().atZone(ZoneId.systemDefault()).format(timeFormat)
+fun formatDayTime(at: Long): String = "${formatDay(Date(at))} at ${Date(at).format(timeFormat)}"
 
 fun formatDay(ts: Timestamp?): String = ts?.let { formatDay(it.toDate()) } ?: "recently"
 
@@ -214,10 +233,16 @@ fun placeOf(item: Item, me: String, nameOf: (String) -> String): String {
     return if (item.trail.isEmpty()) list else "“${item.trail.last()}” on $list"
 }
 
-/** 1-based place of [item] among the active items next to it. */
-fun positionOf(item: Item, list: List<Item>, now: Long): Int? =
-    list.filter { it.parent == item.parent && it.isActive(now) }.sortedBy { it.order }.indexOfFirst { it.id == item.id }
-        .takeIf { it >= 0 }?.plus(1)
+/** The 1-based place of each active item among those next to it, by item id. */
+fun positions(items: List<Item>, now: Long): Map<String, Int> {
+    val last = mutableMapOf<Pair<String, String?>, Int>()
+    return items.filter { it.isActive(now) }.sortedBy { it.order }.associate { item ->
+        val list = item.owner to item.parent
+        val place = (last[list] ?: 0) + 1
+        last[list] = place
+        item.id to place
+    }
+}
 
 /**
  * Firestore layout:
@@ -242,19 +267,26 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
 
     private fun item(owner: String, id: String) = items(owner).document(id)
 
+    private fun update(owner: String, id: String, vararg fields: Pair<String, Any?>) {
+        item(owner, id).update(mapOf(*fields))
+    }
+
+    private fun QuerySnapshot.toItems(owner: String) = linkItems(documents.map { it.toItem(owner) }).sortedBy { it.order }
+
+    private fun QuerySnapshot.toEmails() = documents.map { it.id.lowercase() }
+
     fun itemsFlow(owner: String): Flow<ListState> = callbackFlow {
         val reg = items(owner).addSnapshotListener { snap, err ->
             if (err != null) {
                 trySend(ListState(emptyList(), err.message ?: "Couldn't load the list"))
             } else if (snap != null) {
-                trySend(ListState(linkItems(snap.documents.map { it.toItem(owner) }).sortedBy { it.order }))
+                trySend(ListState(snap.toItems(owner)))
             }
         }
         awaitClose { reg.remove() }
     }
 
-    suspend fun getItems(owner: String): List<Item> =
-        linkItems(items(owner).get().await().documents.map { it.toItem(owner) }).sortedBy { it.order }
+    suspend fun getItems(owner: String): List<Item> = items(owner).get().await().toItems(owner)
 
     /**
      * The allowed accounts. The security rules only let allowed accounts read
@@ -267,7 +299,7 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
                     err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED -> trySend(Access.Denied)
                 err != null -> trySend(Access.Error(err.message ?: "Couldn't check access"))
                 snap != null -> {
-                    val emails = snap.documents.map { it.id.lowercase() }
+                    val emails = snap.toEmails()
                     trySend(
                         when {
                             me in emails -> Access.Granted(emails)
@@ -283,36 +315,31 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
         awaitClose { reg.remove() }
     }
 
-    suspend fun getAllowed(): List<String> =
-        db.collection("allowed").get().await().documents.map { it.id.lowercase() }
+    suspend fun getAllowed(): List<String> = db.collection("allowed").get().await().toEmails()
+
+    private fun user(email: String) = db.collection("users").document(email)
 
     private fun DocumentSnapshot.toProfile() =
-        Profile(getString("name"), Schedule.from(get("schedule") as? Map<*, *>), AccentColor.from(getString("color")))
+        Profile(getString("name"), Schedule.from(get("schedule") as? Map<*, *>), getString("color").toEnum<AccentColor>())
 
     fun profileFlow(email: String): Flow<Profile> = callbackFlow {
-        val reg = db.collection("users").document(email).addSnapshotListener { snap, _ ->
+        val reg = user(email).addSnapshotListener { snap, _ ->
             // On an error keep what we had: a made-up profile would switch the schedule off.
             if (snap != null) trySend(snap.toProfile())
         }
         awaitClose { reg.remove() }
     }
 
-    suspend fun getProfile(email: String): Profile =
-        db.collection("users").document(email).get().await().toProfile()
+    suspend fun getProfile(email: String): Profile = user(email).get().await().toProfile()
 
-    fun saveProfile(email: String, name: String) {
-        db.collection("users").document(email)
-            .set(mapOf("name" to name, "email" to email), SetOptions.merge())
-    }
+    fun saveProfile(email: String, name: String) = saveUser(email, "name" to name, "email" to email)
 
-    fun saveColor(email: String, color: AccentColor) {
-        db.collection("users").document(email)
-            .set(mapOf("color" to color.name), SetOptions.merge())
-    }
+    fun saveColor(email: String, color: AccentColor) = saveUser(email, "color" to color.name)
 
-    fun saveSchedule(email: String, schedule: Schedule) {
-        db.collection("users").document(email)
-            .set(mapOf("schedule" to schedule.toMap()), SetOptions.merge())
+    fun saveSchedule(email: String, schedule: Schedule) = saveUser(email, "schedule" to schedule.toMap())
+
+    private fun saveUser(email: String, vararg fields: Pair<String, Any>) {
+        user(email).set(mapOf(*fields), SetOptions.merge())
     }
 
     /** [parent] is the id of the item to add it inside, or null for the main list. */
@@ -330,73 +357,50 @@ class Repo(private val db: FirebaseFirestore = Firebase.firestore) {
         )
     }
 
-    fun setText(owner: String, id: String, text: String) {
-        item(owner, id).update("text", text)
-    }
+    fun setText(owner: String, id: String, text: String) = update(owner, id, "text" to text)
 
     /** Turns an item into a list, or an empty list back into a plain item. */
-    fun setIsList(owner: String, id: String, isList: Boolean) {
-        item(owner, id).update("isList", isList)
-    }
+    fun setIsList(owner: String, id: String, isList: Boolean) = update(owner, id, "isList" to isList)
 
-    fun setDone(owner: String, id: String, done: Boolean, by: String) {
-        item(owner, id).update(
-            mapOf(
-                "done" to done,
-                "doneAt" to if (done) FieldValue.serverTimestamp() else null,
-                "doneBy" to if (done) by else null,
-                "putAwayUntil" to null,
-            )
-        )
-    }
+    fun setDone(owner: String, id: String, done: Boolean, by: String) = update(
+        owner, id,
+        "done" to done,
+        "doneAt" to if (done) FieldValue.serverTimestamp() else null,
+        "doneBy" to if (done) by else null,
+        "putAwayUntil" to null,
+    )
 
-    fun putAway(owner: String, id: String, until: Date, by: String) {
-        item(owner, id).update(
-            mapOf(
-                "putAwayUntil" to Timestamp(until),
-                "putAwayAt" to FieldValue.serverTimestamp(),
-                "putAwayBy" to by,
-            )
-        )
-    }
+    fun putAway(owner: String, id: String, until: Date, by: String) = update(
+        owner, id,
+        "putAwayUntil" to Timestamp(until),
+        "putAwayAt" to FieldValue.serverTimestamp(),
+        "putAwayBy" to by,
+    )
 
-    fun bringBack(owner: String, id: String) {
-        item(owner, id).update("putAwayUntil", null)
-    }
+    fun bringBack(owner: String, id: String) = update(owner, id, "putAwayUntil" to null)
 
     /**
      * Undo: puts back whether, when and by whom [item] was finished or put away.
      * The time of a change that hasn't been sent yet reads as null, so the server sets it then.
      */
-    fun restore(item: Item) {
-        item(item.owner, item.id).update(
-            mapOf(
-                "done" to item.done,
-                "doneAt" to (item.doneAt ?: if (item.done) FieldValue.serverTimestamp() else null),
-                "doneBy" to item.doneBy,
-                "putAwayUntil" to item.putAwayUntil,
-                "putAwayAt" to (item.putAwayAt ?: if (item.putAwayUntil != null) FieldValue.serverTimestamp() else null),
-                "putAwayBy" to item.putAwayBy,
-            )
-        )
-    }
+    fun restore(item: Item) = update(
+        item.owner, item.id,
+        "done" to item.done,
+        "doneAt" to (item.doneAt ?: if (item.done) FieldValue.serverTimestamp() else null),
+        "doneBy" to item.doneBy,
+        "putAwayUntil" to item.putAwayUntil,
+        "putAwayAt" to (item.putAwayAt ?: if (item.putAwayUntil != null) FieldValue.serverTimestamp() else null),
+        "putAwayBy" to item.putAwayBy,
+    )
 
-    fun delete(owner: String, id: String, by: String) {
-        item(owner, id).update(
-            mapOf("deleted" to true, "deletedAt" to FieldValue.serverTimestamp(), "deletedBy" to by)
-        )
-    }
+    fun delete(owner: String, id: String, by: String) =
+        update(owner, id, "deleted" to true, "deletedAt" to FieldValue.serverTimestamp(), "deletedBy" to by)
 
-    fun undelete(owner: String, id: String) {
-        item(owner, id).update(mapOf("deleted" to false, "deletedAt" to null, "deletedBy" to null))
-    }
+    fun undelete(owner: String, id: String) =
+        update(owner, id, "deleted" to false, "deletedAt" to null, "deletedBy" to null)
 
-    fun setWatching(owner: String, id: String, me: String, watching: Boolean) {
-        item(owner, id).update(
-            "watchers",
-            if (watching) FieldValue.arrayUnion(me) else FieldValue.arrayRemove(me),
-        )
-    }
+    fun setWatching(owner: String, id: String, me: String, watching: Boolean) =
+        update(owner, id, "watchers" to if (watching) FieldValue.arrayUnion(me) else FieldValue.arrayRemove(me))
 
     /** Sets (or with null, cancels) [me]'s one-time reminder about an item. */
     fun setReminder(owner: String, id: String, me: String, at: Date?) {

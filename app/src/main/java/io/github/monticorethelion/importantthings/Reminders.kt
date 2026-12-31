@@ -3,7 +3,6 @@ package io.github.monticorethelion.importantthings
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -45,6 +44,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 
 object Notify {
     // High-importance channels, so the notification pops up on screen instead of
@@ -53,27 +53,20 @@ object Notify {
     const val PUT_AWAY_CHANNEL = "put_away_alerts"
     const val DIGEST_CHANNEL = "reminder_alerts"
     const val TIMED_CHANNEL = "timed_reminders"
-    const val DIGEST_ID = 1
     private val OLD_CHANNELS = listOf("put_away", "reminders")
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         OLD_CHANNELS.forEach { nm.deleteNotificationChannel(it) }
-        nm.createNotificationChannel(
-            NotificationChannel(PUT_AWAY_CHANNEL, "Put-away items coming back", NotificationManager.IMPORTANCE_HIGH)
-                .apply { description = "When something you put away is back on your list" }
+        fun create(id: String, name: String, about: String) = nm.createNotificationChannel(
+            NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply { description = about }
         )
-        nm.createNotificationChannel(
-            NotificationChannel(DIGEST_CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH)
-                .apply { description = "Your daily, weekly or monthly check-in about an item you belled" }
-        )
-        nm.createNotificationChannel(
-            NotificationChannel(TIMED_CHANNEL, "Reminders at a set time", NotificationManager.IMPORTANCE_HIGH)
-                .apply { description = "When you picked a time with an item's bell" }
-        )
+        create(PUT_AWAY_CHANNEL, "Put-away items coming back", "When something you put away is back on your list")
+        create(DIGEST_CHANNEL, "Reminders", "Your daily, weekly or monthly check-in about an item you belled")
+        create(TIMED_CHANNEL, "Reminders at a set time", "When you picked a time with an item's bell")
     }
 
-    fun openAppIntent(context: Context, tab: String? = null): PendingIntent = PendingIntent.getActivity(
+    private fun openAppIntent(context: Context, tab: String?): PendingIntent = PendingIntent.getActivity(
         context, tab.hashCode(),
         Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -90,13 +83,23 @@ object Notify {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
 
+    /** Shows a notification with [text], or [longText] when it's opened up. A tap opens the app, on [tab] if given. */
     @SuppressLint("MissingPermission")
-    fun post(context: Context, id: Int, notification: Notification) {
+    fun post(context: Context, id: Int, channel: String, title: String, text: String, longText: String = text, tab: String? = null) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) return
         createChannels(context)
+        val notification = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(longText))
+            .setContentIntent(openAppIntent(context, tab))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .build()
         NotificationManagerCompat.from(context).notify(id, notification)
     }
 }
@@ -135,14 +138,14 @@ object Alarms {
 
     /** Once, after updating from a version that used WorkManager for reminders. */
     fun migrate(context: Context) {
-        val flags = context.getSharedPreferences("alarms", Context.MODE_PRIVATE)
+        val flags = context.prefs("alarms")
         if (flags.getBoolean("migrated", false)) return
         val wm = WorkManager.getInstance(context)
         wm.cancelUniqueWork("digest")
-        val old = context.getSharedPreferences("reminders", Context.MODE_PRIVATE)
+        val old = context.prefs("reminders")
         old.all.keys.forEach { wm.cancelUniqueWork("putaway-$it") }
         old.edit { clear() }
-        context.getSharedPreferences("digest", Context.MODE_PRIVATE).edit { clear() }
+        context.prefs("digest").edit { clear() }
         flags.edit { putBoolean("migrated", true) }
     }
 
@@ -217,7 +220,7 @@ open class ItemAlerts(
     private val channel: String,
     private val title: String,
 ) {
-    private fun prefs(context: Context) = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = context.prefs(prefsName)
 
     private fun pending(context: Context, id: String) =
         Alarms.intent(context, action, Uri.parse("$scheme://item/" + Uri.encode(id)))
@@ -228,15 +231,15 @@ open class ItemAlerts(
     }
 
     /**
-     * Makes the alarms match [wanted] (item -> time). [stillMatters] decides whether an
+     * Makes the alarms match [wanted] (items and their times). [stillMatters] decides whether an
      * alert whose time came without the alarm going off should be shown now.
      */
     @Synchronized
-    protected fun sync(context: Context, items: List<Item>, wanted: Map<Item, Long>, stillMatters: (Item) -> Boolean) {
+    protected fun sync(context: Context, items: List<Item>, wanted: List<Pair<Item, Long>>, stillMatters: (Item) -> Boolean) {
         Alarms.migrate(context)
         val prefs = prefs(context)
         val now = System.currentTimeMillis()
-        val wantedIds = wanted.keys.map { it.id }.toSet()
+        val wantedIds = wanted.map { (item, _) -> item.id }.toSet()
 
         // Already rang, but finished or deleted since: take the notification away too.
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -252,11 +255,9 @@ open class ItemAlerts(
             val item = items.firstOrNull { it.id == id }
             if (at in 1..now && item != null && stillMatters(item)) show(context, id, at, text)
         }
-        for ((item, at) in wanted) {
-            // Set even if it's unchanged: Android drops alarms when an app is force-stopped.
-            Alarms.set(context, at, pending(context, item.id))
-            prefs.edit { putString(item.id, "$at|${item.label}") }
-        }
+        prefs.edit { for ((item, at) in wanted) putString(item.id, "$at|${item.label}") }
+        // Set even if it's unchanged: Android drops alarms when an app is force-stopped.
+        for ((item, at) in wanted) Alarms.set(context, at, pending(context, item.id))
     }
 
     /** An alarm whose time has passed goes off right away. */
@@ -307,16 +308,7 @@ open class ItemAlerts(
 
     private fun show(context: Context, id: String, at: Long, text: String) {
         onShown(context, id, at)
-        val notification = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(Notify.openAppIntent(context))
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setAutoCancel(true)
-            .build()
-        Notify.post(context, notificationId(id), notification)
+        Notify.post(context, notificationId(id), channel, title, text)
     }
 
     private companion object {
@@ -332,7 +324,7 @@ open class ItemAlerts(
 object PutAwayAlerts : ItemAlerts("putaway", Alarms.ACTION_PUT_AWAY, "putaway", Notify.PUT_AWAY_CHANNEL, "Back on your list") {
     fun sync(context: Context, myItems: List<Item>) {
         val now = System.currentTimeMillis()
-        val wanted = myItems.filter { it.isPutAway(now) && it.closedBy == null }.associateWith { it.putAwayUntil!!.toDate().time }
+        val wanted = myItems.filter { it.isPutAway(now) && it.closedBy == null }.map { it to it.putAwayUntil.millis() }
         sync(context, myItems, wanted) { it.isActive(now) && it.closedBy == null }
     }
 }
@@ -344,7 +336,7 @@ object PutAwayAlerts : ItemAlerts("putaway", Alarms.ACTION_PUT_AWAY, "putaway", 
 object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notify.TIMED_CHANNEL, "Reminder") {
     fun sync(context: Context, allItems: List<Item>, me: String) {
         val now = System.currentTimeMillis()
-        val wanted = allItems.mapNotNull { item -> item.reminderFor(me, now)?.let { item to it } }.toMap()
+        val wanted = allItems.mapNotNull { item -> item.reminderFor(me, now)?.let { item to it } }
         sync(context, allItems, wanted) { it.endedBy == null && me in it.remindAt }
     }
 
@@ -352,14 +344,14 @@ object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notif
      * What rang on this phone in the last week: item id -> the time it was set for.
      * The time is negative if the phone blocked the notification.
      */
-    private fun rung(context: Context) = context.getSharedPreferences("timed_rung", Context.MODE_PRIVATE)
+    private fun rung(context: Context) = context.prefs("timed_rung")
 
     /** Goes up at each ring, so an open Reminders tab shows it right away. */
     private val rings = mutableIntStateOf(0)
 
     override fun onShown(context: Context, id: String, at: Long) {
         val rung = rung(context)
-        val old = rung.all.filterValues { Math.abs(it as Long) < System.currentTimeMillis() - 7 * 86_400_000L }.keys
+        val old = rung.all.filterValues { abs(it as Long) < System.currentTimeMillis() - 7 * DAY_MS }.keys
         rung.edit {
             old.forEach { remove(it) }
             putLong(id, if (canShow(context)) at else -at)
@@ -370,7 +362,7 @@ object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notif
     /** When [me]'s reminder about [item] rang on this phone, if that still shows under Reminders. */
     fun rangFor(context: Context, item: Item, me: String, now: Long): Long? {
         rings.intValue // read here, so the screen looks again after a ring
-        return item.rangFor(me, now)?.takeIf { it == Math.abs(rung(context).getLong(item.id, 0L)) }
+        return item.rangFor(me, now)?.takeIf { it == abs(rung(context).getLong(item.id, 0L)) }
     }
 
     /** True if the phone blocked the notification, so [item]'s reminder came due without a sound. */
@@ -390,20 +382,16 @@ object TimedReminders : ItemAlerts("timed", Alarms.ACTION_TIMED, "remind", Notif
 
 /** The next time a reminder with this schedule goes off, after [now]. */
 fun Schedule.nextAfter(now: ZonedDateTime): ZonedDateTime? {
-    val zone = now.zone
     val time = LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59))
     val today = now.toLocalDate()
-    return when (repeat) {
-        Repeat.OFF -> null
-        Repeat.DAILY -> (0L..1L).map { today.plusDays(it).atTime(time).atZone(zone) }.first { it.isAfter(now) }
-        Repeat.WEEKLY -> (0L..7L).map { today.plusDays(it) }
-            .filter { it.dayOfWeek.value == dayOfWeek }
-            .map { it.atTime(time).atZone(zone) }
-            .first { it.isAfter(now) }
+    val days = when (repeat) {
+        Repeat.OFF -> return null
+        Repeat.DAILY -> (0L..1L).map { today.plusDays(it) }
+        Repeat.WEEKLY -> (0L..7L).map { today.plusDays(it) }.filter { it.dayOfWeek.value == dayOfWeek }
         Repeat.MONTHLY -> (0L..2L).map { YearMonth.from(today).plusMonths(it) }
-            .map { it.atDay(dayOfMonth.coerceIn(1, it.lengthOfMonth())).atTime(time).atZone(zone) }
-            .first { it.isAfter(now) }
+            .map { it.atDay(dayOfMonth.coerceIn(1, it.lengthOfMonth())) }
     }
+    return days.map { it.atTime(time).atZone(now.zone) }.first { it.isAfter(now) }
 }
 
 /**
@@ -415,16 +403,14 @@ fun Schedule.nextAfter(now: ZonedDateTime): ZonedDateTime? {
  * "rang" = the day the last one was for, "rangAt" = the moment it went off.
  */
 object Digest {
-    private const val PREFS = "digest"
-
-    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = context.prefs("digest")
     private fun pending(context: Context) = Alarms.intent(context, Alarms.ACTION_DIGEST)
 
     private fun Schedule.encode() = "${repeat.name},$hour,$minute,$dayOfWeek,$dayOfMonth"
     private fun decode(s: String?): Schedule? {
         val p = s?.split(",")?.takeIf { it.size == 5 } ?: return null
         return Schedule(
-            runCatching { Repeat.valueOf(p[0]) }.getOrDefault(Repeat.OFF),
+            p[0].toEnum<Repeat>() ?: Repeat.OFF,
             p[1].toIntOrNull() ?: 9, p[2].toIntOrNull() ?: 0, p[3].toIntOrNull() ?: 1, p[4].toIntOrNull() ?: 1,
         )
     }
@@ -523,8 +509,10 @@ object Digest {
 
 class DigestWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     companion object {
-        const val PREVIEW = "preview"
+        private const val PREVIEW = "preview"
+        private const val DIGEST_ID = 1
 
+        /** [preview]: "Send me one now" on the Reminders tab, which also answers if nothing is belled. */
         fun runNow(context: Context, preview: Boolean) {
             val request = OneTimeWorkRequestBuilder<DigestWorker>()
                 .setInputData(workDataOf(PREVIEW to preview))
@@ -545,31 +533,20 @@ class DigestWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val allowed = repo.getAllowed()
             if (me !in allowed) return Result.success()
             val lists = allowed.associateWith { repo.getItems(it) }
-            val names = allowed.associateWith { repo.getProfile(it).name ?: it.substringBefore("@") }
+            val names = allowed.associateWith { repo.getProfile(it).nameOr(it) }
             val now = System.currentTimeMillis()
             val nameOf = { e: String -> names[e] ?: e.substringBefore("@") }
-            val mine = lists.values.flatten().filter { me in it.watchers }
-            val item = CheckIn.pick(ctx, mine)
-            val (title, body) = if (item != null) {
-                val pos = positionOf(item, lists[item.owner].orEmpty(), now)
-                val msg = CheckIn.message(item, now, me, nameOf, statusLine(item, now, me, nameOf, pos))
-                CheckIn.markShown(ctx, item, now)
-                msg.title to msg.body
-            } else if (preview) {
-                "Nothing belled yet" to "Tap the bell on an item to get check-ins about it."
-            } else {
-                return Result.success()
+            val item = CheckIn.pick(ctx, lists.values.flatten().filter { me in it.watchers })
+            val (title, body) = when {
+                item != null -> {
+                    val position = positions(lists[item.owner].orEmpty(), now)[item.id]
+                    CheckIn.message(item, now, me, nameOf, statusLine(item, now, me, nameOf, position))
+                        .also { CheckIn.markShown(ctx, item, now) }
+                }
+                preview -> CheckIn.Message("Nothing belled yet", "Tap the bell on an item to get check-ins about it.")
+                else -> return Result.success()
             }
-            val notification = NotificationCompat.Builder(ctx, Notify.DIGEST_CHANNEL)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("Check-in")
-                .setContentText(title)
-                .setStyle(NotificationCompat.BigTextStyle().bigText("$title\n$body"))
-                .setContentIntent(Notify.openAppIntent(ctx, MainActivity.TAB_REMINDERS))
-                .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setAutoCancel(true)
-                .build()
-            Notify.post(ctx, Notify.DIGEST_ID, notification)
+            Notify.post(ctx, DIGEST_ID, Notify.DIGEST_CHANNEL, "Check-in", title, "$title\n$body", MainActivity.TAB_REMINDERS)
             Result.success()
         } catch (e: Exception) {
             if (runAttemptCount < 3) Result.retry() else Result.failure()
@@ -604,10 +581,10 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             Digest.sync(ctx, myProfile.schedule)
             seen = changes
             val sections = buildList {
-                add(WidgetSection(LIST_ME, myProfile.name ?: me.substringBefore("@"), myProfile.color, mine))
+                add(StoredSection.of(LIST_ME, myProfile.nameOr(me), myProfile.color, mine))
                 if (partner != null) {
                     val p = repo.getProfile(partner)
-                    add(WidgetSection(LIST_PARTNER, p.name ?: partner.substringBefore("@"), p.color, theirs))
+                    add(StoredSection.of(LIST_PARTNER, p.nameOr(partner), p.color, theirs))
                 }
             }
             if (changes != seen) return Result.retry()
@@ -626,9 +603,11 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
          */
         var changes = 0
 
+        private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
         fun start(context: Context) {
             val request = PeriodicWorkRequestBuilder<RefreshWorker>(30, TimeUnit.MINUTES)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setConstraints(online)
                 .build()
             WorkManager.getInstance(context)
                 .enqueueUniquePeriodicWork("refresh", ExistingPeriodicWorkPolicy.KEEP, request)
@@ -636,14 +615,9 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         fun runOnce(context: Context) {
             val request = OneTimeWorkRequestBuilder<RefreshWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setConstraints(online)
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork("refresh-once", ExistingWorkPolicy.REPLACE, request)
         }
     }
-}
-
-/** "Send me one now" on the Reminders tab: the same notification, right away. */
-object DigestPreview {
-    fun sendNow(context: Context) = DigestWorker.runNow(context, preview = true)
 }
